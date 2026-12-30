@@ -53,6 +53,6 @@ func NewDefault(name string) *scene.Project {
 		Version:      "1.0",
 		WindowWidth:  1280,
 		WindowHeight: 720,
-		ScenePaths:   []string{},
+		Scenes:       make(map[string]*scene.Scene),
 	}
 }

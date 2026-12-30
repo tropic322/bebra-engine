@@ -91,13 +91,12 @@ func (e *editor) showMainMenu() {
 		log.Printf("Ошибка создания папки projects: %v", err)
 	}
 
-	// Кнопка "Создать сценарий"
-	createBtn := widget.NewButton("Создать сценарий", func() {
-		log.Println("Нажата кнопка 'Создать сценарий'")
+	// Кнопка "Создать проект"
+	createBtn := widget.NewButton("Создать проект", func() {
+		log.Println("Нажата кнопка 'Создать проект'")
 		// Создаём новый сценарий
 		projectName := fmt.Sprintf("project_%d", time.Now().Unix())
 		e.state.currentProject = project.NewDefault(projectName)
-		e.state.currentProject.ScenePaths = []string{}
 
 		// Сохраняем проект на диск
 		projectPath := filepath.Join(projectsDir, projectName+".json")
@@ -106,16 +105,16 @@ func (e *editor) showMainMenu() {
 			dialog.ShowError(err, e.w)
 			return
 		}
-		log.Printf("Сценарий создан и сохранён: %s", projectPath)
+		log.Printf("Проект создан и сохранён: %s", projectPath)
 
 		// Показываем экран редактора
 		e.showEditorScreen()
 	})
 	createBtn.Resize(fyne.NewSize(300, 50))
 
-	// Кнопка "Загрузить сценарий"
-	loadBtn := widget.NewButton("Загрузить сценарий", func() {
-		log.Println("Нажата кнопка 'Загрузить сценарий'")
+	// Кнопка "Загрузить проект"
+	loadBtn := widget.NewButton("Загрузить проект", func() {
+		log.Println("Нажата кнопка 'Загрузить проект'")
 		dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
 			if err != nil {
 				log.Printf("Ошибка открытия диалога: %v", err)
@@ -138,7 +137,33 @@ func (e *editor) showMainMenu() {
 				return
 			}
 			e.state.currentProject = &p
-			log.Printf("Сценарий загружен: %s", p.Name)
+			log.Printf("Проект загружен: %s", p.Name)
+
+			// Если есть сцены, загружаем первую
+			if len(p.Scenes) > 0 {
+				var firstSceneID string
+				for id := range p.Scenes {
+					firstSceneID = id
+					break
+				}
+				e.state.currentScene = p.Scenes[firstSceneID]
+				log.Printf("Загружена сцена: %s", firstSceneID)
+
+				// Если у сцены есть фон, загружаем его
+				if e.state.currentScene.Background != nil && e.state.currentScene.Background.ImagePath != "" {
+					imgData, err := os.ReadFile(e.state.currentScene.Background.ImagePath)
+					if err == nil {
+						img, _, err := image.Decode(bytes.NewReader(imgData))
+						if err == nil {
+							e.state.viewportImg = img
+							log.Printf("Фон сцены загружен: %s", e.state.currentScene.Background.ImagePath)
+						}
+					} else {
+						log.Printf("Файл фона не найден: %s", e.state.currentScene.Background.ImagePath)
+					}
+				}
+			}
+
 			// Показываем экран редактора
 			e.showEditorScreen()
 		}, e.w).Show()
@@ -171,6 +196,7 @@ func (e *editor) showMainMenu() {
 	)
 
 	e.currentScreen = content
+	e.w.SetContent(content)
 }
 
 // showEditorScreen — показывает экран редактора сцен.
@@ -181,6 +207,7 @@ func (e *editor) showEditorScreen() {
 
 	// --- Helper function ---
 	var viewportArea *fyne.Container
+	var updateContent func()
 	viewportPlaceholder := widget.NewLabel("Viewport — нажмите 'Добавить фон' или кликните по изображению слева")
 	viewportPlaceholder.Alignment = fyne.TextAlignCenter
 	viewportPlaceholder.Wrapping = fyne.TextWrapWord
@@ -210,6 +237,9 @@ func (e *editor) showEditorScreen() {
 		viewportImage.FillMode = canvas.ImageFillOriginal
 		viewportArea = container.NewMax(viewportImage)
 		log.Printf("Изображение успешно загружено в viewport: %s", path)
+
+		// Обновляем контент
+		updateContent()
 	}
 
 	// --- Asset Browser (левая панель) ---
@@ -253,12 +283,74 @@ func (e *editor) showEditorScreen() {
 		}
 	}
 
+	// Список сцен проекта
+	sceneListLabel := widget.NewLabel("Сцены в проекте:")
+	sceneList := widget.NewList(
+		func() int {
+			if state.currentProject == nil {
+				return 0
+			}
+			return len(state.currentProject.Scenes)
+		},
+		func() fyne.CanvasObject {
+			return widget.NewLabel("placeholder")
+		},
+		func(id widget.ListItemID, obj fyne.CanvasObject) {
+			if label, ok := obj.(*widget.Label); ok {
+				var sceneName string
+				var idx int
+				for name := range state.currentProject.Scenes {
+					if idx == int(id) {
+						sceneName = name
+						break
+					}
+					idx++
+				}
+				label.Text = sceneName
+				label.Refresh()
+			}
+		},
+	)
+	sceneList.OnSelected = func(listID widget.ListItemID) {
+		if state.currentProject == nil {
+			return
+		}
+		// Получаем ID сцены по индексу
+		var sceneID string
+		var idx int
+		for id := range state.currentProject.Scenes {
+			if idx == int(listID) {
+				sceneID = id
+				break
+			}
+			idx++
+		}
+		if sceneID == "" {
+			return
+		}
+		// Устанавливаем текущую сцену
+		state.currentScene = state.currentProject.Scenes[sceneID]
+		log.Printf("Выбрана сцена: %s", sceneID)
+
+		// Загружаем фон сцены
+		if state.currentScene.Background != nil && state.currentScene.Background.ImagePath != "" {
+			loadImageIntoViewport(state.currentScene.Background.ImagePath)
+		} else {
+			state.viewportImg = nil
+			viewportArea = container.NewMax(viewportPlaceholder)
+			updateContent()
+		}
+	}
+
 	assetBrowser := container.NewVBox(
 		loadAssetsBtn,
 		widget.NewSeparator(),
 		assetLabel,
 		widget.NewLabel("Список изображений:"),
 		container.NewMax(assetList),
+		widget.NewSeparator(),
+		sceneListLabel,
+		container.NewMax(sceneList),
 	)
 
 	// --- Viewport area ---
@@ -270,11 +362,24 @@ func (e *editor) showEditorScreen() {
 		e.showMainMenu()
 	})
 
-	newSceneBtn := widget.NewButton("Новая сцена", func() {
-		state.currentScene = scene.NewScene("new_scene")
+	newSceneBtn := widget.NewButton("Создать сцену", func() {
+		if state.currentProject == nil {
+			log.Println("Сначала создайте или загрузите сценарий")
+			return
+		}
+		// Создаём новую сцену и добавляем в проект
+		sceneID := fmt.Sprintf("scene_%d", len(state.currentProject.Scenes)+1)
+		newScene := scene.NewScene(sceneID)
+		state.currentProject.Scenes[sceneID] = newScene
+		state.currentScene = newScene
 		state.viewportImg = nil
+		// Сбрасываем viewport к placeholder
 		viewportArea = container.NewMax(viewportPlaceholder)
-		log.Println("Создана новая сцена")
+		log.Printf("Сцена создана и добавлена в проект: %s", sceneID)
+
+		// Обновляем список сцен и контент
+		sceneList.Refresh()
+		updateContent()
 	})
 
 	addBackgroundBtn := widget.NewButton("Добавить фон", func() {
@@ -304,67 +409,29 @@ func (e *editor) showEditorScreen() {
 		}, e.w).Show()
 	})
 
-	saveBtn := widget.NewButton("Сохранить", func() {
-		dialog.NewFileSave(func(writer fyne.URIWriteCloser, err error) {
-			if err != nil {
-				log.Printf("Ошибка открытия диалога сохранения: %v", err)
-				return
+	saveBtn := widget.NewButton("Сохранить проект", func() {
+		if state.currentProject == nil {
+			log.Println("Нет активного проекта")
+			return
+		}
+		// Сохраняем текущую сцену в проект
+		if state.currentScene != nil {
+			// Обновляем фон в текущей сцене
+			if state.viewportImg != nil && state.currentScene.Background != nil {
+				state.currentScene.Background.ImagePath = state.currentScene.Background.ImagePath
 			}
-			if writer == nil {
-				log.Println("Пользователь отменил сохранение")
-				return
-			}
-			defer writer.Close()
-			data, err := json.MarshalIndent(state.currentScene, "", "  ")
-			if err != nil {
-				log.Printf("Ошибка сериализации: %v", err)
-				return
-			}
-			writer.Write(data)
-			log.Printf("Сцена сохранена: %s", writer.URI().Path())
-		}, e.w).Show()
-	})
+		}
 
-	loadBtn := widget.NewButton("Загрузить сцену", func() {
-		dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
-			if err != nil {
-				log.Printf("Ошибка открытия диалога: %v", err)
-				return
-			}
-			if reader == nil {
-				log.Println("Пользователь отменил выбор файла")
-				return
-			}
-			defer reader.Close()
-			data, err := os.ReadFile(filepath.FromSlash(reader.URI().Path()))
-			if err != nil {
-				log.Printf("Ошибка чтения: %v", err)
-				return
-			}
-			var s pkgscene.Scene
-			if err := json.Unmarshal(data, &s); err != nil {
-				log.Printf("Ошибка парсинга JSON: %v", err)
-				dialog.ShowError(err, e.w)
-				return
-			}
-			state.currentScene = &s
-			log.Println("Сцена загружена из JSON")
+		// Находим проект на диске
+		projectsDir := filepath.Join(filepath.Dir(os.Args[0]), "projects")
+		projectPath := filepath.Join(projectsDir, state.currentProject.ID+".json")
 
-			// Если есть фон, показываем его
-			if state.currentScene.Background != nil {
-				imgData, err := os.ReadFile(state.currentScene.Background.ImagePath)
-				if err == nil {
-					img, _, err := image.Decode(bytes.NewReader(imgData))
-					if err == nil {
-						state.viewportImg = img
-						viewportImage := canvas.NewImageFromImage(img)
-						viewportImage.FillMode = canvas.ImageFillOriginal
-						viewportArea = container.NewMax(viewportImage)
-						log.Printf("Фон из сцены загружен: %s", state.currentScene.Background.ImagePath)
-					}
-				}
-			}
-		}, e.w).Show()
+		if err := project.Save(state.currentProject, projectPath); err != nil {
+			log.Printf("Ошибка сохранения проекта: %v", err)
+			dialog.ShowError(err, e.w)
+			return
+		}
+		log.Printf("Проект сохранён: %s (%d сцен)", projectPath, len(state.currentProject.Scenes))
 	})
 
 	previewBtn := widget.NewButton("Предпросмотр", func() {
@@ -381,17 +448,20 @@ func (e *editor) showEditorScreen() {
 		log.Println("Открыто окно предпросмотра")
 	})
 
-	// --- Toolbar bar ---
-	toolbar := container.NewHBox(backBtn, newSceneBtn, addBackgroundBtn, saveBtn, loadBtn, previewBtn)
+	// --- Функция для обновления контента ---
+	updateContent = func() {
+		toolbar := container.NewHBox(backBtn, newSceneBtn, addBackgroundBtn, saveBtn, previewBtn)
+		content := container.NewBorder(
+			toolbar,
+			nil,
+			assetBrowser,
+			nil,
+			viewportArea,
+		)
+		e.currentScreen = content
+		e.w.SetContent(content)
+	}
 
-	// --- Layout ---
-	content := container.NewBorder(
-		toolbar,
-		nil,
-		assetBrowser,
-		nil,
-		viewportArea,
-	)
-
-	e.currentScreen = content
+	// Инициализируем контент
+	updateContent()
 }

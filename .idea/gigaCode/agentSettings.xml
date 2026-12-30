@@ -12,6 +12,9 @@
         <Execute>
           <option name="pattern" value="go build *" />
         </Execute>
+        <Execute>
+          <option name="pattern" value="go doc *" />
+        </Execute>
       </list>
     </option>
   </component>
