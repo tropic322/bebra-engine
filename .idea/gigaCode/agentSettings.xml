@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="GigaCodeAgentSettings">
+    <option name="autoApprovedCommands">
+      <list>
+        <Execute>
+          <option name="pattern" value="cd *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="go get *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="go mod *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="mkdir cmd\editor, internal\scene, pkg\scene, assets\bg, assets\sprites" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="go build *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="gcc" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="winget install *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="choco" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Invoke-WebRequest -Uri &quot;https://github.com/brechtsanders/winlibs_mingw/releases/download/13.1.0-11.0.0-10.0.0-ucrt-r2/winlibs-x86_64-posix-seh-gcc-13.1.0-mingw-w64ucrt-11.0.0-r2.7z&quot; -OutFile &quot;mingw.7z&quot;" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="where *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="go install *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="mkdir C:\mingw" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="$env:Path = &quot;C:\Users\Alexnader\Downloads\gcc-16.2.0-gdb-17.2.90.20260510-binutils-2.46.1-mingw-w64-v14.0.0-ucrt\bin;&quot; + $env:Path" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="go doc *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Select-Object -First 30" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Select-String &quot;Menu&quot;" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Select-String -Pattern &quot;App|Menu&quot; -Context 0,1" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Select-String &quot;App&quot; -Context 0,2" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="git status" />
+        </Execute>
+      </list>
+    </option>
+    <option name="autoApprovedReads">
+      <list>
+        <Read>
+          <option name="pattern" value="$USER_HOME$/Downloads/gcc-16.2.0-gdb-17.2.90.20260510-binutils-2.46.1-mingw-w64-v14.0.0-ucrt/*" />
+        </Read>
+      </list>
+    </option>
+  </component>
+</project>
