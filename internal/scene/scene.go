@@ -29,10 +29,14 @@ func Load(path string) (*scene.Scene, error) {
 	return &s, nil
 }
 
-// NewScene создаёт новую пустую сцену.
+// NewScene создаёт новую пустую сцену с рабочей областью.
 func NewScene(id string) *scene.Scene {
 	return &scene.Scene{
-		ID:    id,
+		ID: id,
 		Nodes: make(map[string]*scene.Node),
+		WorkArea: scene.WorkArea{
+			Width:  1024,
+			Height: 576,
+		},
 	}
 }

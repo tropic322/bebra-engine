@@ -16,7 +16,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
-
+	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/widget"
 
 	"bebra-engine-go/internal/project"
@@ -43,7 +43,7 @@ type editor struct {
 func main() {
 	a := app.NewWithID("bebra-engine-go-editor")
 	w := a.NewWindow("Bebravnov Editor")
-	w.Resize(fyne.NewSize(1400, 900))
+	w.Resize(fyne.NewSize(1600, 1000))
 
 	e := &editor{
 		a: a,
@@ -115,7 +115,11 @@ func (e *editor) showMainMenu() {
 	// Кнопка "Загрузить проект"
 	loadBtn := widget.NewButton("Загрузить проект", func() {
 		log.Println("Нажата кнопка 'Загрузить проект'")
-		dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
+
+		// Папка для проектов
+		projectsDir := filepath.Join(filepath.Dir(os.Args[0]), "projects")
+
+		fd := dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
 			if err != nil {
 				log.Printf("Ошибка открытия диалога: %v", err)
 				return
@@ -166,7 +170,11 @@ func (e *editor) showMainMenu() {
 
 			// Показываем экран редактора
 			e.showEditorScreen()
-		}, e.w).Show()
+		}, e.w)
+		if lister, err := storage.ListerForURI(storage.NewFileURI(projectsDir)); err == nil {
+			fd.SetLocation(lister)
+		}
+		fd.Show()
 	})
 	loadBtn.Resize(fyne.NewSize(300, 50))
 
@@ -226,6 +234,7 @@ func (e *editor) showEditorScreen() {
 			return
 		}
 
+		// Определяем размер рабочей области (всегда 1024x576)
 		state.viewportImg = img
 		state.currentScene.Background = &pkgscene.Background{
 			ImagePath: path,
@@ -233,8 +242,10 @@ func (e *editor) showEditorScreen() {
 			Scale:     1.0,
 		}
 
+		// Создаём изображение с ограниченным размером
 		viewportImage := canvas.NewImageFromImage(img)
-		viewportImage.FillMode = canvas.ImageFillOriginal
+		viewportImage.FillMode = canvas.ImageFillStretch
+		viewportImage.SetMinSize(fyne.NewSize(1024, 576))
 		viewportArea = container.NewMax(viewportImage)
 		log.Printf("Изображение успешно загружено в viewport: %s", path)
 
@@ -311,6 +322,8 @@ func (e *editor) showEditorScreen() {
 			}
 		},
 	)
+	// Устанавливаем размер списка
+	sceneList.Resize(fyne.NewSize(250, 400))
 	sceneList.OnSelected = func(listID widget.ListItemID) {
 		if state.currentProject == nil {
 			return
@@ -342,15 +355,22 @@ func (e *editor) showEditorScreen() {
 		}
 	}
 
+	// Создаём контейнеры для списков с явным размером
+	assetListContainer := container.NewScroll(assetList)
+	assetListContainer.Resize(fyne.NewSize(300, 150))
+
+	sceneListContainer := container.NewScroll(sceneList)
+	sceneListContainer.Resize(fyne.NewSize(300, 200))
+
 	assetBrowser := container.NewVBox(
 		loadAssetsBtn,
 		widget.NewSeparator(),
 		assetLabel,
 		widget.NewLabel("Список изображений:"),
-		container.NewMax(assetList),
+		assetListContainer,
 		widget.NewSeparator(),
 		sceneListLabel,
-		container.NewMax(sceneList),
+		sceneListContainer,
 	)
 
 	// --- Viewport area ---

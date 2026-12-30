@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="9e84c1f2-82db-46a1-a2ae-0baf7546b355" name="Changes" comment="12-07">
+    <list default="true" id="9e84c1f2-82db-46a1-a2ae-0baf7546b355" name="Changes" comment="13-43">
       <change beforePath="$PROJECT_DIR$/.idea/gigaCode/agentSettings.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/gigaCode/agentSettings.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cmd/editor/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/editor/main.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/editor.exe" beforeDir="false" afterPath="$PROJECT_DIR$/editor.exe" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/internal/project/project.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/project/project.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/scene/scene.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/scene/scene.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/pkg/scene/types.go" beforeDir="false" afterPath="$PROJECT_DIR$/pkg/scene/types.go" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
@@ -56,7 +57,8 @@
     "git.auto.fetch.suggestion.counter": "3",
     "kotlin-language-version-configured": "true",
     "last_opened_file_path": "C:/Users/Alexnader/GigaIdeProjects/bebra-engine-go",
-    "python.packages.toolwindow.project.migrated.to.right.top.v2": "true"
+    "python.packages.toolwindow.project.migrated.to.right.top.v2": "true",
+    "settings.editor.selected.configurable": "preferences.pluginManager"
   },
   "keyToStringList": {
     "golang.generated.run.configurations": [
@@ -106,6 +108,7 @@
     <MESSAGE value="second" />
     <MESSAGE value="third" />
     <MESSAGE value="12-07" />
-    <option name="LAST_COMMIT_MESSAGE" value="12-07" />
+    <MESSAGE value="13-43" />
+    <option name="LAST_COMMIT_MESSAGE" value="13-43" />
   </component>
 </project>

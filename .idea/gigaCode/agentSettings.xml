@@ -15,6 +15,18 @@
         <Execute>
           <option name="pattern" value="go doc *" />
         </Execute>
+        <Execute>
+          <option name="pattern" value="Select-String &quot;Location&quot;" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Select-String &quot;URI&quot;" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Select-String &quot;Min&quot;" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Select-String -Pattern &quot;Min|Size&quot; -Context 0,1" />
+        </Execute>
       </list>
     </option>
   </component>

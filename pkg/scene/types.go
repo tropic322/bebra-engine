@@ -12,9 +12,16 @@ type Project struct {
 
 // Scene представляет сцену визуальной новеллы.
 type Scene struct {
-	ID         string               `json:"id"`
-	Background *Background          `json:"background,omitempty"`
-	Nodes      map[string]*Node     `json:"nodes,omitempty"`
+	ID           string            `json:"id"`
+	Background   *Background       `json:"background,omitempty"`
+	Nodes        map[string]*Node  `json:"nodes,omitempty"`
+	WorkArea     WorkArea          `json:"workArea,omitempty"`
+}
+
+// WorkArea определяет рабочую область сцены.
+type WorkArea struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
 }
 
 // Background хранит информацию о фоновом изображении.

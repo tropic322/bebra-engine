@@ -56,3 +56,15 @@ func NewDefault(name string) *scene.Project {
 		Scenes:       make(map[string]*scene.Scene),
 	}
 }
+
+// NewScene создаёт новую сцену с рабочей областью.
+func NewScene(id string) *scene.Scene {
+	return &scene.Scene{
+		ID: id,
+		Nodes: make(map[string]*scene.Node),
+		WorkArea: scene.WorkArea{
+			Width:  1024,
+			Height: 576,
+		},
+	}
+}
