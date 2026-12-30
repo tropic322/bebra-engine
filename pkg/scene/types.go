@@ -1,5 +1,15 @@
 package scene
 
+// Project представляет сценарий (набор сцен).
+type Project struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Version     string   `json:"version"`
+	WindowWidth int      `json:"windowWidth"`
+	WindowHeight int      `json:"windowHeight"`
+	ScenePaths  []string `json:"scenes"`
+}
+
 // Scene представляет сцену визуальной новеллы.
 type Scene struct {
 	ID         string               `json:"id"`

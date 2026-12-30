@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="9e84c1f2-82db-46a1-a2ae-0baf7546b355" name="Changes" comment="first" />
+    <list default="true" id="9e84c1f2-82db-46a1-a2ae-0baf7546b355" name="Changes" comment="third">
+      <change beforePath="$PROJECT_DIR$/.idea/gigaCode/agentSettings.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/gigaCode/agentSettings.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/cmd/editor/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/editor/main.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/editor.exe" beforeDir="false" afterPath="$PROJECT_DIR$/editor.exe" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/pkg/scene/types.go" beforeDir="false" afterPath="$PROJECT_DIR$/pkg/scene/types.go" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -10,7 +16,7 @@
   <component name="Git.Settings">
     <option name="RECENT_BRANCH_BY_REPOSITORY">
       <map>
-        <entry key="$PROJECT_DIR$" value="master" />
+        <entry key="$PROJECT_DIR$" value="main" />
       </map>
     </option>
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
@@ -32,27 +38,32 @@
   &quot;fromUser&quot;: false
 }</component>
   <component name="ProjectId" id="3O9xvjeNAf7ZgjLilcZerzxt3P8" />
+  <component name="ProjectLevelVcsManager">
+    <ConfirmationsSetting value="1" id="Add" />
+  </component>
   <component name="ProjectViewState">
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent">{
-  &quot;keyToString&quot;: {
-    &quot;Git.CreateWorkingTree.LastParentPath&quot;: &quot;C:/Users/Alexnader/GigaIdeProjects&quot;,
-    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
-    &quot;git.auto.fetch.suggestion.counter&quot;: &quot;1&quot;,
-    &quot;kotlin-language-version-configured&quot;: &quot;true&quot;,
-    &quot;last_opened_file_path&quot;: &quot;C:/Users/Alexnader/GigaIdeProjects/bebra-engine-go&quot;,
-    &quot;python.packages.toolwindow.project.migrated.to.right.top.v2&quot;: &quot;true&quot;
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "Git.CreateWorkingTree.LastParentPath": "C:/Users/Alexnader/GigaIdeProjects",
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "git-widget-placeholder": "release/0.0.1",
+    "git.auto.fetch.suggestion.counter": "3",
+    "kotlin-language-version-configured": "true",
+    "last_opened_file_path": "C:/Users/Alexnader/GigaIdeProjects/bebra-engine-go",
+    "python.packages.toolwindow.project.migrated.to.right.top.v2": "true"
   },
-  &quot;keyToStringList&quot;: {
-    &quot;golang.generated.run.configurations&quot;: [
-      &quot;C:/Users/Alexnader/GigaIdeProjects/bebra-engine-go&quot;,
-      &quot;C:/Users/Alexnader/GigaIdeProjects/bebra-engine-go/cmd/editor&quot;
+  "keyToStringList": {
+    "golang.generated.run.configurations": [
+      "C:/Users/Alexnader/GigaIdeProjects/bebra-engine-go",
+      "C:/Users/Alexnader/GigaIdeProjects/bebra-engine-go/cmd/editor"
     ]
   }
-}</component>
+}]]></component>
   <component name="RecentsManager">
     <key name="CopyFile.RECENT_KEYS">
       <recent name="C:\Users\Alexnader\GigaIdeProjects\bebra-engine-go" />
@@ -91,6 +102,8 @@
   </component>
   <component name="VcsManagerConfiguration">
     <MESSAGE value="first" />
-    <option name="LAST_COMMIT_MESSAGE" value="first" />
+    <MESSAGE value="second" />
+    <MESSAGE value="third" />
+    <option name="LAST_COMMIT_MESSAGE" value="third" />
   </component>
 </project>

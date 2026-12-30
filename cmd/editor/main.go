@@ -16,17 +16,28 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+
 	"fyne.io/fyne/v2/widget"
 
+	"bebra-engine-go/internal/project"
 	"bebra-engine-go/internal/scene"
 	pkgscene "bebra-engine-go/pkg/scene"
 )
 
 // editorState хранит текущее состояние редактора.
 type editorState struct {
-	currentScene *pkgscene.Scene
-	viewportImg  image.Image
-	assetPaths   []string
+	currentProject *pkgscene.Project
+	currentScene   *pkgscene.Scene
+	viewportImg    image.Image
+	assetPaths     []string
+}
+
+type editor struct {
+	a             fyne.App
+	w             fyne.Window
+	state         *editorState
+	logFile       *os.File
+	currentScreen fyne.CanvasObject
 }
 
 func main() {
@@ -34,11 +45,15 @@ func main() {
 	w := a.NewWindow("Bebravnov Editor")
 	w.Resize(fyne.NewSize(1400, 900))
 
-	state := &editorState{
-		currentScene: scene.NewScene("default"),
+	e := &editor{
+		a: a,
+		w: w,
+		state: &editorState{
+			currentScene: scene.NewScene("default"),
+		},
 	}
 
-	// --- Setup file logging ---
+	// Setup file logging
 	logDir := filepath.Join(filepath.Dir(os.Args[0]), "log")
 	if err := os.MkdirAll(logDir, 0755); err != nil {
 		fmt.Printf("Ошибка создания папки log: %v\n", err)
@@ -49,9 +64,120 @@ func main() {
 		log.SetOutput(mw)
 		log.SetFlags(log.Ldate | log.Ltime | log.Lshortfile)
 		log.Println("=== Editor started ===")
+		e.logFile = logFile
 	} else {
 		fmt.Printf("Ошибка создания лог-файла: %v\n", err)
 	}
+
+	// Show main menu
+	e.showMainMenu()
+
+	w.SetContent(e.currentScreen)
+	w.ShowAndRun()
+
+	if e.logFile != nil {
+		e.logFile.Close()
+	}
+	log.Println("=== Editor closed ===")
+}
+
+// showMainMenu — показывает стартовое меню.
+func (e *editor) showMainMenu() {
+	log.Println("Показано главное меню")
+
+	// Папка для проектов
+	projectsDir := filepath.Join(filepath.Dir(os.Args[0]), "projects")
+	if err := os.MkdirAll(projectsDir, 0755); err != nil {
+		log.Printf("Ошибка создания папки projects: %v", err)
+	}
+
+	// Кнопка "Создать сценарий"
+	createBtn := widget.NewButton("Создать сценарий", func() {
+		log.Println("Нажата кнопка 'Создать сценарий'")
+		// Создаём новый сценарий
+		projectName := fmt.Sprintf("project_%d", time.Now().Unix())
+		e.state.currentProject = project.NewDefault(projectName)
+		e.state.currentProject.ScenePaths = []string{}
+
+		// Сохраняем проект на диск
+		projectPath := filepath.Join(projectsDir, projectName+".json")
+		if err := project.Save(e.state.currentProject, projectPath); err != nil {
+			log.Printf("Ошибка сохранения проекта: %v", err)
+			dialog.ShowError(err, e.w)
+			return
+		}
+		log.Printf("Сценарий создан и сохранён: %s", projectPath)
+
+		// Показываем экран редактора
+		e.showEditorScreen()
+	})
+	createBtn.Resize(fyne.NewSize(300, 50))
+
+	// Кнопка "Загрузить сценарий"
+	loadBtn := widget.NewButton("Загрузить сценарий", func() {
+		log.Println("Нажата кнопка 'Загрузить сценарий'")
+		dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
+			if err != nil {
+				log.Printf("Ошибка открытия диалога: %v", err)
+				return
+			}
+			if reader == nil {
+				log.Println("Пользователь отменил выбор файла")
+				return
+			}
+			defer reader.Close()
+			data, err := os.ReadFile(filepath.FromSlash(reader.URI().Path()))
+			if err != nil {
+				log.Printf("Ошибка чтения: %v", err)
+				return
+			}
+			var p pkgscene.Project
+			if err := json.Unmarshal(data, &p); err != nil {
+				log.Printf("Ошибка парсинга JSON: %v", err)
+				dialog.ShowError(err, e.w)
+				return
+			}
+			e.state.currentProject = &p
+			log.Printf("Сценарий загружен: %s", p.Name)
+			// Показываем экран редактора
+			e.showEditorScreen()
+		}, e.w).Show()
+	})
+	loadBtn.Resize(fyne.NewSize(300, 50))
+
+	// Кнопка "Выйти"
+	quitBtn := widget.NewButton("Выйти", func() {
+		log.Println("Нажата кнопка 'Выйти'")
+		e.a.Quit()
+	})
+	quitBtn.Resize(fyne.NewSize(300, 50))
+
+	// Заголовок
+	title := widget.NewLabel("Bebravnov Editor\nВизуальный редактор сцен")
+	title.Alignment = fyne.TextAlignCenter
+	title.Wrapping = fyne.TextWrapWord
+
+	// Центрируем кнопки
+	buttonBox := container.NewVBox(
+		container.NewCenter(createBtn),
+		container.NewCenter(loadBtn),
+		container.NewCenter(quitBtn),
+	)
+
+	// Основной контент
+	content := container.NewVBox(
+		container.NewCenter(title),
+		container.NewCenter(buttonBox),
+	)
+
+	e.currentScreen = content
+}
+
+// showEditorScreen — показывает экран редактора сцен.
+func (e *editor) showEditorScreen() {
+	log.Println("Показан экран редактора сцен")
+
+	state := e.state
 
 	// --- Helper function ---
 	var viewportArea *fyne.Container
@@ -95,7 +221,6 @@ func main() {
 				log.Printf("Ошибка открытия диалога: %v", err)
 				return
 			}
-			// Проверяем, не отменил ли пользователь
 			if reader == nil {
 				log.Println("Пользователь отменил выбор файла")
 				return
@@ -106,10 +231,10 @@ func main() {
 			assetLabel.SetText("Загружено изображений: " + string(rune(len(state.assetPaths)+48)))
 			assetLabel.Refresh()
 			log.Printf("Изображение добавлено в список: %s", uri.Path())
-		}, w).Show()
+		}, e.w).Show()
 	})
 
-	// Список загруженных изображений с возможностью кликнуть
+	// Список загруженных изображений
 	assetList := widget.NewList(
 		func() int { return len(state.assetPaths) },
 		func() fyne.CanvasObject {
@@ -140,6 +265,11 @@ func main() {
 	viewportArea = container.NewMax(viewportPlaceholder)
 
 	// --- Toolbar ---
+	backBtn := widget.NewButton("← Меню", func() {
+		log.Println("Возврат в главное меню")
+		e.showMainMenu()
+	})
+
 	newSceneBtn := widget.NewButton("Новая сцена", func() {
 		state.currentScene = scene.NewScene("new_scene")
 		state.viewportImg = nil
@@ -166,12 +296,12 @@ func main() {
 			}
 			if !allowedExts[ext] {
 				log.Printf("Неподдерживаемый формат: %s", ext)
-				dialog.ShowError(fmt.Errorf("Неподдерживаемый формат файла. Используйте PNG, JPG, BMP, WEBP"), w)
+				dialog.ShowError(fmt.Errorf("Неподдерживаемый формат файла. Используйте PNG, JPG, BMP, WEBP"), e.w)
 				return
 			}
 
 			loadImageIntoViewport(uri.Path())
-		}, w).Show()
+		}, e.w).Show()
 	})
 
 	saveBtn := widget.NewButton("Сохранить", func() {
@@ -192,7 +322,7 @@ func main() {
 			}
 			writer.Write(data)
 			log.Printf("Сцена сохранена: %s", writer.URI().Path())
-		}, w).Show()
+		}, e.w).Show()
 	})
 
 	loadBtn := widget.NewButton("Загрузить сцену", func() {
@@ -214,7 +344,7 @@ func main() {
 			var s pkgscene.Scene
 			if err := json.Unmarshal(data, &s); err != nil {
 				log.Printf("Ошибка парсинга JSON: %v", err)
-				dialog.ShowError(err, w)
+				dialog.ShowError(err, e.w)
 				return
 			}
 			state.currentScene = &s
@@ -234,7 +364,7 @@ func main() {
 					}
 				}
 			}
-		}, w).Show()
+		}, e.w).Show()
 	})
 
 	previewBtn := widget.NewButton("Предпросмотр", func() {
@@ -242,7 +372,7 @@ func main() {
 			log.Println("Нет изображения для предпросмотра")
 			return
 		}
-		previewWin := a.NewWindow("Предпросмотр")
+		previewWin := e.a.NewWindow("Предпросмотр")
 		previewImg := canvas.NewImageFromImage(state.viewportImg)
 		previewImg.FillMode = canvas.ImageFillOriginal
 		previewWin.SetContent(container.NewCenter(previewImg))
@@ -252,7 +382,7 @@ func main() {
 	})
 
 	// --- Toolbar bar ---
-	toolbar := container.NewHBox(newSceneBtn, addBackgroundBtn, saveBtn, loadBtn, previewBtn)
+	toolbar := container.NewHBox(backBtn, newSceneBtn, addBackgroundBtn, saveBtn, loadBtn, previewBtn)
 
 	// --- Layout ---
 	content := container.NewBorder(
@@ -263,8 +393,5 @@ func main() {
 		viewportArea,
 	)
 
-	w.SetContent(content)
-	w.ShowAndRun()
-
-	log.Println("=== Editor closed ===")
+	e.currentScreen = content
 }
