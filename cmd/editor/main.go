@@ -1,487 +1,540 @@
 package main
 
 import (
-	"bytes"
+	"embed"
 	"encoding/json"
 	"fmt"
-	"image"
+	"html"
 	"io"
 	"log"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/app"
-	"fyne.io/fyne/v2/canvas"
-	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/storage"
-	"fyne.io/fyne/v2/widget"
-
 	"bebra-engine-go/internal/project"
-	"bebra-engine-go/internal/scene"
-	pkgscene "bebra-engine-go/pkg/scene"
+	"bebra-engine-go/pkg/scene"
 )
 
-// editorState хранит текущее состояние редактора.
-type editorState struct {
-	currentProject *pkgscene.Project
-	currentScene   *pkgscene.Scene
-	viewportImg    image.Image
-	assetPaths     []string
+//go:embed web/index.html web/css/style.css web/js/main.js web/js/graph.js web/js/scene.js web/js/project.js
+var webFS embed.FS
+
+// FileDialogRequest запрос на открытие файлового диалога.
+type FileDialogRequest struct {
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Filters  []string `json:"filters,omitempty"`
+	Multiple bool     `json:"multiple,omitempty"`
 }
 
-type editor struct {
-	a             fyne.App
-	w             fyne.Window
-	state         *editorState
-	logFile       *os.File
-	currentScreen fyne.CanvasObject
+// FileDialogResponse ответ с выбранными путями.
+type FileDialogResponse struct {
+	ID        string   `json:"id"`
+	Paths     []string `json:"paths"`
+	Cancelled bool     `json:"cancelled"`
 }
+
+// AppState — глобальное состояние приложения.
+type AppState struct {
+	mu            sync.RWMutex
+	projectsDir   string
+	projectList   []map[string]string
+}
+
+var state = &AppState{}
 
 func main() {
-	a := app.NewWithID("bebra-engine-go-editor")
-	w := a.NewWindow("Bebravnov Editor")
-	w.Resize(fyne.NewSize(1600, 1000))
-
-	e := &editor{
-		a: a,
-		w: w,
-		state: &editorState{
-			currentScene: scene.NewScene("default"),
-		},
-	}
-
-	// Setup file logging
+	// Setup logging
 	logDir := filepath.Join(filepath.Dir(os.Args[0]), "log")
 	if err := os.MkdirAll(logDir, 0755); err != nil {
 		fmt.Printf("Ошибка создания папки log: %v\n", err)
 	}
-	logFile, err := os.OpenFile(filepath.Join(logDir, fmt.Sprintf("editor_%s.log", time.Now().Format("2006-01-02_15-04-05"))), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	logFileName := fmt.Sprintf("editor_%s.log", time.Now().Format("2006-01-02_15-04-05"))
+	logFile, err := os.OpenFile(filepath.Join(logDir, logFileName), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err == nil {
 		mw := io.MultiWriter(os.Stdout, logFile)
 		log.SetOutput(mw)
 		log.SetFlags(log.Ldate | log.Ltime | log.Lshortfile)
-		log.Println("=== Editor started ===")
-		e.logFile = logFile
-	} else {
-		fmt.Printf("Ошибка создания лог-файла: %v\n", err)
 	}
+	log.Println("=== WebView Editor started ===")
 
-	// Show main menu
-	e.showMainMenu()
-
-	w.SetContent(e.currentScreen)
-	w.ShowAndRun()
-
-	if e.logFile != nil {
-		e.logFile.Close()
-	}
-	log.Println("=== Editor closed ===")
-}
-
-// showMainMenu — показывает стартовое меню.
-func (e *editor) showMainMenu() {
-	log.Println("Показано главное меню")
-
-	// Папка для проектов
+	// Создаём папку projects
 	projectsDir := filepath.Join(filepath.Dir(os.Args[0]), "projects")
 	if err := os.MkdirAll(projectsDir, 0755); err != nil {
 		log.Printf("Ошибка создания папки projects: %v", err)
 	}
+	state.projectsDir = projectsDir
 
-	// Кнопка "Создать проект"
-	createBtn := widget.NewButton("Создать проект", func() {
-		log.Println("Нажата кнопка 'Создать проект'")
-		// Создаём новый сценарий
-		projectName := fmt.Sprintf("project_%d", time.Now().Unix())
-		e.state.currentProject = project.NewDefault(projectName)
+	// Создаём папку dist и копируем веб-файлы
+	// Используем папку рядом с исполняемым файлом
+	exeDir := filepath.Dir(os.Args[0])
+	distDir := filepath.Join(exeDir, "web", "dist")
+	if err := os.MkdirAll(distDir, 0755); err != nil {
+		log.Printf("Ошибка создания папки dist: %v", err)
+	}
+	if err := extractEmbeddedFiles(distDir); err != nil {
+		log.Printf("Ошибка извлечения веб-файлов: %v", err)
+	}
 
-		// Сохраняем проект на диск
-		projectPath := filepath.Join(projectsDir, projectName+".json")
-		if err := project.Save(e.state.currentProject, projectPath); err != nil {
-			log.Printf("Ошибка сохранения проекта: %v", err)
-			dialog.ShowError(err, e.w)
-			return
+	// Загружаем список проектов
+	state.projectList = loadProjectList(projectsDir)
+
+	// Настраиваем HTTP маршруты
+	mux := http.NewServeMux()
+
+	// Статические файлы
+	distAbs := distDir // уже абсолютный путь через exeDir
+	mux.Handle("/", http.FileServer(http.Dir(distAbs)))
+
+	// API endpoints
+	mux.HandleFunc("/api/", handleAPI)
+
+	addr := ":8765"
+	server := &http.Server{
+		Addr:    addr,
+		Handler: mux,
+	}
+
+	go func() {
+		log.Printf("Server listening on http://localhost%s", addr)
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Printf("Ошибка сервера: %v", err)
 		}
-		log.Printf("Проект создан и сохранён: %s", projectPath)
+	}()
 
-		// Показываем экран редактора
-		e.showEditorScreen()
-	})
-	createBtn.Resize(fyne.NewSize(300, 50))
+	// Небольшая задержка чтобы сервер запустился
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		log.Println("Открываем браузер...")
+		exec.Command("cmd", "/c", "start", fmt.Sprintf("http://localhost%s", addr)).Run()
+	}()
 
-	// Кнопка "Загрузить проект"
-	loadBtn := widget.NewButton("Загрузить проект", func() {
-		log.Println("Нажата кнопка 'Загрузить проект'")
+	log.Println("=== Editor ready ===")
+	log.Println("Press Ctrl+C to stop")
 
-		// Папка для проектов
-		projectsDir := filepath.Join(filepath.Dir(os.Args[0]), "projects")
-
-		fd := dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
-			if err != nil {
-				log.Printf("Ошибка открытия диалога: %v", err)
-				return
-			}
-			if reader == nil {
-				log.Println("Пользователь отменил выбор файла")
-				return
-			}
-			defer reader.Close()
-			data, err := os.ReadFile(filepath.FromSlash(reader.URI().Path()))
-			if err != nil {
-				log.Printf("Ошибка чтения: %v", err)
-				return
-			}
-			var p pkgscene.Project
-			if err := json.Unmarshal(data, &p); err != nil {
-				log.Printf("Ошибка парсинга JSON: %v", err)
-				dialog.ShowError(err, e.w)
-				return
-			}
-			e.state.currentProject = &p
-			log.Printf("Проект загружен: %s", p.Name)
-
-			// Если есть сцены, загружаем первую
-			if len(p.Scenes) > 0 {
-				var firstSceneID string
-				for id := range p.Scenes {
-					firstSceneID = id
-					break
-				}
-				e.state.currentScene = p.Scenes[firstSceneID]
-				log.Printf("Загружена сцена: %s", firstSceneID)
-
-				// Если у сцены есть фон, загружаем его
-				if e.state.currentScene.Background != nil && e.state.currentScene.Background.ImagePath != "" {
-					imgData, err := os.ReadFile(e.state.currentScene.Background.ImagePath)
-					if err == nil {
-						img, _, err := image.Decode(bytes.NewReader(imgData))
-						if err == nil {
-							e.state.viewportImg = img
-							log.Printf("Фон сцены загружен: %s", e.state.currentScene.Background.ImagePath)
-						}
-					} else {
-						log.Printf("Файл фона не найден: %s", e.state.currentScene.Background.ImagePath)
-					}
-				}
-			}
-
-			// Показываем экран редактора
-			e.showEditorScreen()
-		}, e.w)
-		if lister, err := storage.ListerForURI(storage.NewFileURI(projectsDir)); err == nil {
-			fd.SetLocation(lister)
-		}
-		fd.Show()
-	})
-	loadBtn.Resize(fyne.NewSize(300, 50))
-
-	// Кнопка "Выйти"
-	quitBtn := widget.NewButton("Выйти", func() {
-		log.Println("Нажата кнопка 'Выйти'")
-		e.a.Quit()
-	})
-	quitBtn.Resize(fyne.NewSize(300, 50))
-
-	// Заголовок
-	title := widget.NewLabel("Bebravnov Editor\nВизуальный редактор сцен")
-	title.Alignment = fyne.TextAlignCenter
-	title.Wrapping = fyne.TextWrapWord
-
-	// Центрируем кнопки
-	buttonBox := container.NewVBox(
-		container.NewCenter(createBtn),
-		container.NewCenter(loadBtn),
-		container.NewCenter(quitBtn),
-	)
-
-	// Основной контент
-	content := container.NewVBox(
-		container.NewCenter(title),
-		container.NewCenter(buttonBox),
-	)
-
-	e.currentScreen = content
-	e.w.SetContent(content)
+	// Ждём Ctrl+C
+	select {}
 }
 
-// showEditorScreen — показывает экран редактора сцен.
-func (e *editor) showEditorScreen() {
-	log.Println("Показан экран редактора сцен")
-
-	state := e.state
-
-	// --- Helper function ---
-	var viewportArea *fyne.Container
-	var updateContent func()
-	viewportPlaceholder := widget.NewLabel("Viewport — нажмите 'Добавить фон' или кликните по изображению слева")
-	viewportPlaceholder.Alignment = fyne.TextAlignCenter
-	viewportPlaceholder.Wrapping = fyne.TextWrapWord
-
-	loadImageIntoViewport := func(path string) {
-		log.Printf("Загрузка изображения в viewport: %s", path)
-		data, err := os.ReadFile(path)
-		if err != nil {
-			log.Printf("Ошибка чтения файла: %v", err)
-			return
-		}
-
-		img, _, err := image.Decode(bytes.NewReader(data))
-		if err != nil {
-			log.Printf("Ошибка декодирования изображения: %v", err)
-			return
-		}
-
-		// Определяем размер рабочей области (всегда 1024x576)
-		state.viewportImg = img
-		state.currentScene.Background = &pkgscene.Background{
-			ImagePath: path,
-			Position:  "center",
-			Scale:     1.0,
-		}
-
-		// Создаём изображение с ограниченным размером
-		viewportImage := canvas.NewImageFromImage(img)
-		viewportImage.FillMode = canvas.ImageFillStretch
-		viewportImage.SetMinSize(fyne.NewSize(1024, 576))
-		viewportArea = container.NewMax(viewportImage)
-		log.Printf("Изображение успешно загружено в viewport: %s", path)
-
-		// Обновляем контент
-		updateContent()
+// extractEmbeddedFiles копирует файлы из embed.FS в директорию.
+func extractEmbeddedFiles(destDir string) error {
+	cssData, err := webFS.ReadFile("web/css/style.css")
+	if err == nil {
+		outPath := filepath.Join(destDir, "css", "style.css")
+		os.MkdirAll(filepath.Dir(outPath), 0755)
+		os.WriteFile(outPath, cssData, 0644)
 	}
 
-	// --- Asset Browser (левая панель) ---
-	assetLabel := widget.NewLabel("Нет изображений\nНажмите 'Загрузить'")
+	jsFiles := []string{"main.js", "graph.js", "scene.js", "project.js"}
+	for _, jsFile := range jsFiles {
+		data, err := webFS.ReadFile("web/js/" + jsFile)
+		if err == nil {
+			outPath := filepath.Join(destDir, "js", jsFile)
+			os.MkdirAll(filepath.Dir(outPath), 0755)
+			os.WriteFile(outPath, data, 0644)
+		}
+	}
 
-	loadAssetsBtn := widget.NewButton("Загрузить изображения", func() {
-		dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
-			if err != nil {
-				log.Printf("Ошибка открытия диалога: %v", err)
-				return
-			}
-			if reader == nil {
-				log.Println("Пользователь отменил выбор файла")
-				return
-			}
-			defer reader.Close()
-			uri := reader.URI()
-			state.assetPaths = append(state.assetPaths, uri.Path())
-			assetLabel.SetText("Загружено изображений: " + string(rune(len(state.assetPaths)+48)))
-			assetLabel.Refresh()
-			log.Printf("Изображение добавлено в список: %s", uri.Path())
-		}, e.w).Show()
-	})
+	htmlData, err := webFS.ReadFile("web/index.html")
+	if err == nil {
+		outPath := filepath.Join(destDir, "index.html")
+		os.WriteFile(outPath, htmlData, 0644)
+	}
 
-	// Список загруженных изображений
-	assetList := widget.NewList(
-		func() int { return len(state.assetPaths) },
-		func() fyne.CanvasObject {
-			return widget.NewLabel("placeholder")
-		},
-		func(id widget.ListItemID, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok {
-				label.Text = filepath.Base(state.assetPaths[id])
-				label.Refresh()
-			}
-		},
+	return nil
+}
+
+// handleAPI — обработчик API запросов.
+func handleAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+
+	if r.Method == "OPTIONS" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	path := strings.TrimPrefix(r.URL.Path, "/api/")
+	parts := strings.Split(path, "/")
+
+	if len(parts) < 1 {
+		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+		return
+	}
+
+	method := parts[0]
+	switch method {
+	case "createProject":
+		handleCreateProject(w, r)
+	case "loadProject":
+		handleLoadProject(w, r)
+	case "saveProject":
+		handleSaveProject(w, r)
+	case "getProjectList":
+		handleGetProjectList(w, r)
+	case "getScenes":
+		handleGetScenes(w, r)
+	case "createScene":
+		handleCreateScene(w, r)
+	case "saveScene":
+		handleSaveScene(w, r)
+	case "openFileDialog":
+		handleOpenFileDialog(w, r)
+	case "saveFileDialog":
+		handleSaveFileDialog(w, r)
+	default:
+		http.Error(w, fmt.Sprintf(`{"error":"unknown method: %s"}`, method), http.StatusNotFound)
+	}
+}
+
+// handleCreateProject — создание проекта.
+func handleCreateProject(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		name = fmt.Sprintf("project_%d", time.Now().Unix())
+	}
+
+	log.Printf("Создание проекта: %s", name)
+	p := project.NewDefault(name)
+	projectPath := filepath.Join(state.projectsDir, p.ID+".json")
+	if err := project.Save(p, projectPath); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+	log.Printf("Проект создан: %s", projectPath)
+
+	state.projectList = loadProjectList(state.projectsDir)
+	data, _ := json.Marshal(map[string]string{"path": projectPath, "id": p.ID, "name": p.Name})
+	w.WriteHeader(http.StatusOK)
+	w.Write(data)
+}
+
+// handleLoadProject — загрузка проекта.
+func handleLoadProject(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	if path == "" {
+		http.Error(w, `{"error":"missing path"}`, http.StatusBadRequest)
+		return
+	}
+
+	log.Printf("Загрузка проекта: %s", path)
+	p, err := project.Load(path)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+	data, _ := json.Marshal(p)
+	log.Printf("Проект загружен: %s (%d сцен)", p.ID, len(p.Scenes))
+	w.Write(data)
+}
+
+// handleSaveProject — сохранение проекта.
+func handleSaveProject(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+		return
+	}
+
+	var p scene.Project
+	if err := json.Unmarshal(body, &p); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+
+	projectPath := filepath.Join(state.projectsDir, p.ID+".json")
+	if err := project.Save(&p, projectPath); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+	log.Printf("Проект сохранён: %s (%d сцен)", projectPath, len(p.Scenes))
+
+	w.Write([]byte(`{"success":true}`))
+}
+
+// handleGetProjectList — получение списка проектов.
+func handleGetProjectList(w http.ResponseWriter, r *http.Request) {
+	state.mu.RLock()
+	list := state.projectList
+	state.mu.RUnlock()
+
+	data, _ := json.Marshal(list)
+	w.Write(data)
+}
+
+// handleGetScenes — получение сцен проекта.
+func handleGetScenes(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	var p scene.Project
+	if err := json.Unmarshal(body, &p); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+	data, _ := json.Marshal(p.Scenes)
+	w.Write(data)
+}
+
+// handleCreateScene — создание сцены.
+func handleCreateScene(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+		return
+	}
+
+	var input struct {
+		ProjectData string `json:"projectData"`
+		SceneID     string `json:"sceneID"`
+	}
+	if err := json.Unmarshal(body, &input); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+
+	var p scene.Project
+	if err := json.Unmarshal([]byte(input.ProjectData), &p); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+
+	// Инициализируем map если nil
+	if p.Scenes == nil {
+		p.Scenes = make(map[string]*scene.Scene)
+	}
+
+	s := &scene.Scene{
+		ID:       input.SceneID,
+		Nodes:    make(map[string]*scene.Node),
+		WorkArea: scene.WorkArea{Width: 1024, Height: 576},
+	}
+	p.Scenes[input.SceneID] = s
+
+	data, _ := json.Marshal(p)
+	w.Write(data)
+}
+
+// handleSaveScene — сохранение сцены.
+func handleSaveScene(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+		return
+	}
+
+	var p scene.Project
+	if err := json.Unmarshal(body, &p); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+
+	projectPath := filepath.Join(state.projectsDir, p.ID+".json")
+	if err := project.Save(&p, projectPath); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+	w.Write([]byte(`{"success":true}`))
+}
+
+// handleOpenFileDialog — открытие диалога выбора файлов.
+func handleOpenFileDialog(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+		return
+	}
+
+	var fileReq FileDialogRequest
+	if err := json.Unmarshal(body, &fileReq); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+
+	var filters []string
+	if len(fileReq.Filters) > 0 {
+		filters = fileReq.Filters
+	} else {
+		filters = []string{"png", "jpg", "jpeg", "bmp", "webp"}
+	}
+
+	paths, cancelled, err := openFileDialogWindows(fileReq.Title, filters, fileReq.Multiple)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+
+	resp := FileDialogResponse{
+		ID:        fileReq.ID,
+		Cancelled: cancelled,
+		Paths:     paths,
+	}
+	data, _ := json.Marshal(resp)
+	w.Write(data)
+}
+
+// handleSaveFileDialog — открытие диалога сохранения.
+func handleSaveFileDialog(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+		return
+	}
+
+	var fileReq FileDialogRequest
+	if err := json.Unmarshal(body, &fileReq); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+
+	var filters []string
+	if len(fileReq.Filters) > 0 {
+		filters = fileReq.Filters
+	} else {
+		filters = []string{"json"}
+	}
+
+	path, cancelled, err := saveFileDialogWindows(fileReq.Title, filters)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+
+	resp := FileDialogResponse{
+		ID:        fileReq.ID,
+		Cancelled: cancelled,
+		Paths:     []string{},
+	}
+	if !cancelled && path != "" {
+		resp.Paths = []string{path}
+	}
+	data, _ := json.Marshal(resp)
+	w.Write(data)
+}
+
+// loadProjectList — загружает список проектов.
+func loadProjectList(folder string) []map[string]string {
+	entries, _ := os.ReadDir(folder)
+	var projects []map[string]string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+			name := strings.TrimSuffix(e.Name(), ".json")
+			projects = append(projects, map[string]string{"name": name, "file": e.Name()})
+		}
+	}
+	return projects
+}
+
+// openFileDialogWindows — открывает диалог выбора файлов через PowerShell.
+func openFileDialogWindows(title string, filters []string, multiple bool) ([]string, bool, error) {
+	filterParts := make([]string, 0, len(filters))
+	for _, ext := range filters {
+		filterParts = append(filterParts, fmt.Sprintf("%s files|*.%s", strings.ToUpper(ext), ext))
+	}
+	filterParts = append(filterParts, "All files|*.*")
+	filterStr := strings.Join(filterParts, ";")
+
+	psScript := fmt.Sprintf(`
+		Add-Type -AssemblyName System.Windows.Forms
+		$fd = New-Object System.Windows.Forms.OpenFileDialog
+		$fd.Title = "%s"
+		$fd.Filter = "%s"
+		$fd.Multiselect = %s
+		$result = $fd.ShowDialog()
+		if ($result -eq "OK") {
+			if ($fd.Multiselect) { $fd.FileNames -join "|" } else { $fd.FileName }
+		}
+	`,
+		strings.ReplaceAll(title, `"`, `""`),
+		strings.ReplaceAll(filterStr, `"`, `""`),
+		strings.ToLower(fmt.Sprintf("%t", multiple)),
 	)
-	assetList.OnSelected = func(id widget.ListItemID) {
-		if id < len(state.assetPaths) {
-			loadImageIntoViewport(state.assetPaths[id])
-		}
+
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
+	output, err := cmd.Output()
+	if err != nil {
+		return []string{}, false, nil
 	}
 
-	// Список сцен проекта
-	sceneListLabel := widget.NewLabel("Сцены в проекте:")
-	sceneList := widget.NewList(
-		func() int {
-			if state.currentProject == nil {
-				return 0
-			}
-			return len(state.currentProject.Scenes)
-		},
-		func() fyne.CanvasObject {
-			return widget.NewLabel("placeholder")
-		},
-		func(id widget.ListItemID, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok {
-				var sceneName string
-				var idx int
-				for name := range state.currentProject.Scenes {
-					if idx == int(id) {
-						sceneName = name
-						break
-					}
-					idx++
-				}
-				label.Text = sceneName
-				label.Refresh()
-			}
-		},
-	)
-	// Устанавливаем размер списка
-	sceneList.Resize(fyne.NewSize(250, 400))
-	sceneList.OnSelected = func(listID widget.ListItemID) {
-		if state.currentProject == nil {
-			return
-		}
-		// Получаем ID сцены по индексу
-		var sceneID string
-		var idx int
-		for id := range state.currentProject.Scenes {
-			if idx == int(listID) {
-				sceneID = id
-				break
-			}
-			idx++
-		}
-		if sceneID == "" {
-			return
-		}
-		// Устанавливаем текущую сцену
-		state.currentScene = state.currentProject.Scenes[sceneID]
-		log.Printf("Выбрана сцена: %s", sceneID)
-
-		// Загружаем фон сцены
-		if state.currentScene.Background != nil && state.currentScene.Background.ImagePath != "" {
-			loadImageIntoViewport(state.currentScene.Background.ImagePath)
-		} else {
-			state.viewportImg = nil
-			viewportArea = container.NewMax(viewportPlaceholder)
-			updateContent()
-		}
+	result := strings.TrimSpace(string(output))
+	if result == "" {
+		return []string{}, true, nil
 	}
 
-	// Создаём контейнеры для списков с явным размером
-	assetListContainer := container.NewScroll(assetList)
-	assetListContainer.Resize(fyne.NewSize(300, 150))
+	if multiple {
+		paths := strings.Split(result, "|")
+		var cleanPaths []string
+		for _, p := range paths {
+			p = strings.TrimSpace(p)
+			if p != "" {
+				cleanPaths = append(cleanPaths, p)
+			}
+		}
+		return cleanPaths, false, nil
+	}
 
-	sceneListContainer := container.NewScroll(sceneList)
-	sceneListContainer.Resize(fyne.NewSize(300, 200))
+	return []string{result}, false, nil
+}
 
-	assetBrowser := container.NewVBox(
-		loadAssetsBtn,
-		widget.NewSeparator(),
-		assetLabel,
-		widget.NewLabel("Список изображений:"),
-		assetListContainer,
-		widget.NewSeparator(),
-		sceneListLabel,
-		sceneListContainer,
+// saveFileDialogWindows — открывает диалог сохранения.
+func saveFileDialogWindows(title string, filters []string) (string, bool, error) {
+	filterParts := make([]string, 0, len(filters))
+	for _, ext := range filters {
+		filterParts = append(filterParts, fmt.Sprintf("%s files|*.%s", strings.ToUpper(ext), ext))
+	}
+	filterParts = append(filterParts, "All files|*.*")
+	filterStr := strings.Join(filterParts, ";")
+
+	psScript := fmt.Sprintf(`
+		Add-Type -AssemblyName System.Windows.Forms
+		$fd = New-Object System.Windows.Forms.SaveFileDialog
+		$fd.Title = "%s"
+		$fd.Filter = "%s"
+		$result = $fd.ShowDialog()
+		if ($result -eq "OK") { $fd.FileName }
+	`,
+		strings.ReplaceAll(title, `"`, `""`),
+		strings.ReplaceAll(filterStr, `"`, `""`),
 	)
 
-	// --- Viewport area ---
-	viewportArea = container.NewMax(viewportPlaceholder)
-
-	// --- Toolbar ---
-	backBtn := widget.NewButton("← Меню", func() {
-		log.Println("Возврат в главное меню")
-		e.showMainMenu()
-	})
-
-	newSceneBtn := widget.NewButton("Создать сцену", func() {
-		if state.currentProject == nil {
-			log.Println("Сначала создайте или загрузите сценарий")
-			return
-		}
-		// Создаём новую сцену и добавляем в проект
-		sceneID := fmt.Sprintf("scene_%d", len(state.currentProject.Scenes)+1)
-		newScene := scene.NewScene(sceneID)
-		state.currentProject.Scenes[sceneID] = newScene
-		state.currentScene = newScene
-		state.viewportImg = nil
-		// Сбрасываем viewport к placeholder
-		viewportArea = container.NewMax(viewportPlaceholder)
-		log.Printf("Сцена создана и добавлена в проект: %s", sceneID)
-
-		// Обновляем список сцен и контент
-		sceneList.Refresh()
-		updateContent()
-	})
-
-	addBackgroundBtn := widget.NewButton("Добавить фон", func() {
-		dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
-			if err != nil {
-				log.Printf("Ошибка открытия диалога: %v", err)
-				return
-			}
-			if reader == nil {
-				log.Println("Пользователь отменил выбор файла")
-				return
-			}
-			defer reader.Close()
-			uri := reader.URI()
-			ext := filepath.Ext(uri.Path())
-			allowedExts := map[string]bool{
-				".png": true, ".jpg": true, ".jpeg": true,
-				".bmp": true, ".webp": true,
-			}
-			if !allowedExts[ext] {
-				log.Printf("Неподдерживаемый формат: %s", ext)
-				dialog.ShowError(fmt.Errorf("Неподдерживаемый формат файла. Используйте PNG, JPG, BMP, WEBP"), e.w)
-				return
-			}
-
-			loadImageIntoViewport(uri.Path())
-		}, e.w).Show()
-	})
-
-	saveBtn := widget.NewButton("Сохранить проект", func() {
-		if state.currentProject == nil {
-			log.Println("Нет активного проекта")
-			return
-		}
-		// Сохраняем текущую сцену в проект
-		if state.currentScene != nil {
-			// Обновляем фон в текущей сцене
-			if state.viewportImg != nil && state.currentScene.Background != nil {
-				state.currentScene.Background.ImagePath = state.currentScene.Background.ImagePath
-			}
-		}
-
-		// Находим проект на диске
-		projectsDir := filepath.Join(filepath.Dir(os.Args[0]), "projects")
-		projectPath := filepath.Join(projectsDir, state.currentProject.ID+".json")
-
-		if err := project.Save(state.currentProject, projectPath); err != nil {
-			log.Printf("Ошибка сохранения проекта: %v", err)
-			dialog.ShowError(err, e.w)
-			return
-		}
-		log.Printf("Проект сохранён: %s (%d сцен)", projectPath, len(state.currentProject.Scenes))
-	})
-
-	previewBtn := widget.NewButton("Предпросмотр", func() {
-		if state.viewportImg == nil {
-			log.Println("Нет изображения для предпросмотра")
-			return
-		}
-		previewWin := e.a.NewWindow("Предпросмотр")
-		previewImg := canvas.NewImageFromImage(state.viewportImg)
-		previewImg.FillMode = canvas.ImageFillOriginal
-		previewWin.SetContent(container.NewCenter(previewImg))
-		previewWin.Resize(fyne.NewSize(1280, 720))
-		previewWin.Show()
-		log.Println("Открыто окно предпросмотра")
-	})
-
-	// --- Функция для обновления контента ---
-	updateContent = func() {
-		toolbar := container.NewHBox(backBtn, newSceneBtn, addBackgroundBtn, saveBtn, previewBtn)
-		content := container.NewBorder(
-			toolbar,
-			nil,
-			assetBrowser,
-			nil,
-			viewportArea,
-		)
-		e.currentScreen = content
-		e.w.SetContent(content)
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
+	output, err := cmd.Output()
+	if err != nil {
+		return "", false, nil
 	}
 
-	// Инициализируем контент
-	updateContent()
+	result := strings.TrimSpace(string(output))
+	if result == "" {
+		return "", true, nil
+	}
+
+	return result, false, nil
 }

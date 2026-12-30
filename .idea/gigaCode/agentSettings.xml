@@ -27,6 +27,48 @@
         <Execute>
           <option name="pattern" value="Select-String -Pattern &quot;Min|Size&quot; -Context 0,1" />
         </Execute>
+        <Execute>
+          <option name="pattern" value="go get *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="go mod *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="mkdir webdist *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="head *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Get-Content C:\Users\Alexnader\go\pkg\mod\github.com\webview\webview@v0.0.0-20260309075125-cbbdee44afff\README.md -TotalCount 80" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="go list *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Get-Content C:\Users\Alexnader\go\pkg\mod\cache\download\github.com\webview\webview\@v\v0.0.0-20260309075125-cbbdee44afff.mod" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Get-Content C:\Users\Alexnader\go\pkg\mod\github.com\webview\webview@v0.0.0-20260309075125-cbbdee44afff\MIGRATION.md" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Select-String webview *" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Get-ChildItem -Recurse -Filter &quot;*.go&quot; C:\Users\Alexnader\go\pkg\mod\github.com\webview\webview@v0.0.0-20260309075125-cbbdee44afff\ 2&gt;$null" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Get-ChildItem -Recurse -Filter &quot;webview*&quot; C:\Users\Alexnader\go\pkg\mod\ 2&gt;$null" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Test-Path C:\Users\Alexnader\GigaIdeProjects\bebra-engine-go\web\dist\css\style.css" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Move-Item C:\Users\Alexnader\GigaIdeProjects\bebra-engine-go\web\dist C:\Users\Alexnader\GigaIdeProjects\bebra-engine-go\cmd\editor\web" />
+        </Execute>
+        <Execute>
+          <option name="pattern" value="Test-Path C:\Users\Alexnader\GigaIdeProjects\bebra-engine-go\editor.exe" />
+        </Execute>
       </list>
     </option>
   </component>

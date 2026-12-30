@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bebra Engine</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <!-- Cytoscape.js для графов -->
+    <script src="//cdn.jsdelivr.net/npm/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+</head>
+<body>
+    <!-- Главное меню -->
+    <div id="mainMenu" class="screen active">
+        <div class="menu-container">
+            <h1>Bebra Engine</h1>
+            <p class="subtitle">Визуальный редактор сцен визуальных новелл</p>
+            <div class="menu-buttons">
+                <button id="btnCreateProject" class="btn btn-primary">Создать проект</button>
+                <button id="btnLoadProject" class="btn btn-secondary">Загрузить проект</button>
+                <button id="btnQuit" class="btn btn-ghost">Выйти</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Экран редактора -->
+    <div id="editorScreen" class="screen">
+        <!-- Toolbar -->
+        <div id="toolbar" class="toolbar">
+            <button id="btnBack" class="btn btn-ghost btn-sm">← Меню</button>
+            <div class="toolbar-separator"></div>
+            <button id="btnNewScene" class="btn btn-primary btn-sm">Создать сцену</button>
+            <button id="btnAddBackground" class="btn btn-secondary btn-sm">Добавить фон</button>
+            <div class="toolbar-separator"></div>
+            <button id="btnSaveProject" class="btn btn-success btn-sm">Сохранить</button>
+            <button id="btnPreview" class="btn btn-ghost btn-sm">Предпросмотр</button>
+        </div>
+
+        <!-- Основной контент -->
+        <div id="editorContent" class="editor-content">
+            <!-- Левая панель (Asset Browser + Scene List) -->
+            <div id="leftPanel" class="panel panel-left">
+                <div class="panel-header">
+                    <h3>Ресурсы</h3>
+                </div>
+                <div class="panel-body">
+                    <button id="btnLoadAssets" class="btn btn-secondary btn-sm full-width">Загрузить изображения</button>
+                    <div id="assetList" class="asset-list">
+                        <p class="empty-state">Нет изображений</p>
+                    </div>
+                </div>
+
+                <div class="panel-header">
+                    <h3>Сцены</h3>
+                </div>
+                <div class="panel-body">
+                    <div id="sceneList" class="scene-list">
+                        <p class="empty-state">Нет сцен</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Центральная область (Viewport) -->
+            <div id="viewportContainer" class="viewport-container">
+                <div id="viewport" class="viewport">
+                    <div id="viewportPlaceholder" class="viewport-placeholder">
+                        Viewport — нажмите 'Добавить фон' или выберите изображение слева
+                    </div>
+                    <img id="viewportImage" class="viewport-image" style="display: none;" alt="Viewport">
+                </div>
+            </div>
+
+            <!-- Правая панель (Inspector) -->
+            <div id="rightPanel" class="panel panel-right">
+                <div class="panel-header">
+                    <h3>Инспектор</h3>
+                </div>
+                <div class="panel-body" id="inspectorBody">
+                    <p class="empty-state">Выберите элемент для просмотра свойств</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Граф сцен (нижняя панель) -->
+        <div id="graphContainer" class="graph-container">
+            <div id="sceneGraph" class="scene-graph"></div>
+        </div>
+    </div>
+
+    <!-- Модальное окно для диалогов -->
+    <div id="modalOverlay" class="modal-overlay" style="display: none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="modalTitle">Диалог</h3>
+                <button id="btnCloseModal" class="btn btn-ghost btn-sm">✕</button>
+            </div>
+            <div class="modal-body" id="modalBody"></div>
+            <div class="modal-footer" id="modalFooter"></div>
+        </div>
+    </div>
+
+    <!-- Скрипты -->
+    <script src="/js/main.js"></script>
+    <script src="/js/graph.js"></script>
+    <script src="/js/scene.js"></script>
+    <script src="/js/project.js"></script>
+</body>
+</html>
