@@ -3,6 +3,30 @@
  */
 
 const SceneEditor = {
+    /** Генерирует следующий ID сцены */
+    generateSceneID() {
+        const scenes = AppState.currentProjectData?.scenes || {};
+        const sceneIDs = Object.keys(scenes);
+
+        // Собираем все номера из scene_N
+        const numbers = [];
+        for (const id of sceneIDs) {
+            const match = id.match(/^scene_(\d+)$/);
+            if (match) {
+                numbers.push(parseInt(match[1], 10));
+            }
+        }
+
+        // Если нет scene_N, начинаем с 1
+        if (numbers.length === 0) {
+            return 'scene_1';
+        }
+
+        // Находим максимальный номер и добавляем 1
+        const maxNum = Math.max(...numbers);
+        return `scene_${maxNum + 1}`;
+    },
+
     refreshSceneList() {
         const container = document.getElementById('sceneList');
         if (!container) return;
@@ -51,7 +75,8 @@ const SceneEditor = {
             return;
         }
 
-        const sceneID = `scene_${Date.now()}`;
+        // Генерируем уникальный ID сцены
+        const sceneID = this.generateSceneID();
 
         try {
             const result = await API.post('createScene', {
@@ -90,13 +115,6 @@ const SceneEditor = {
                 <label>ID сцены</label>
                 <input type="text" value="${scene.id || ''}" readonly>
             </div>
-            <div class="inspector-field">
-                <label>Рабочая область</label>
-                <div style="display: flex; gap: 0.5rem;">
-                    <input type="number" value="${scene.workArea?.width || 1024}" placeholder="Ширина" style="flex: 1;">
-                    <input type="number" value="${scene.workArea?.height || 576}" placeholder="Высота" style="flex: 1;">
-                </div>
-            </div>
         `;
 
         if (scene.background) {
@@ -104,18 +122,6 @@ const SceneEditor = {
                 <div class="inspector-field">
                     <label>Фон</label>
                     <input type="text" value="${scene.background.imagePath || ''}" readonly>
-                </div>
-                <div class="inspector-field">
-                    <label>Позиция</label>
-                    <select>
-                        <option value="center" ${scene.background.position === 'center' ? 'selected' : ''}>Центр</option>
-                        <option value="left" ${scene.background.position === 'left' ? 'selected' : ''}>Лево</option>
-                        <option value="right" ${scene.background.position === 'right' ? 'selected' : ''}>Право</option>
-                    </select>
-                </div>
-                <div class="inspector-field">
-                    <label>Масштаб</label>
-                    <input type="number" value="${scene.background.scale || 1.0}" step="0.1" min="0.1" max="3">
                 </div>
             `;
         } else {
