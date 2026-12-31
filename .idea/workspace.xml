@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="9e84c1f2-82db-46a1-a2ae-0baf7546b355" name="Changes" comment="13-05">
+    <list default="true" id="9e84c1f2-82db-46a1-a2ae-0baf7546b355" name="Changes" comment="16-30">
+      <change beforePath="$PROJECT_DIR$/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/.gitignore" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmd/editor/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/editor/main.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmd/editor/web/js/main.js" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/editor/web/js/main.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/editor.exe" beforeDir="false" afterPath="$PROJECT_DIR$/editor.exe" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/web/dist/js/main.js" beforeDir="false" afterPath="$PROJECT_DIR$/web/dist/js/main.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/log/editor_2026-12-30_11-13-06.log" beforeDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -110,6 +108,8 @@
     <MESSAGE value="16-35" />
     <MESSAGE value="18-11" />
     <MESSAGE value="13-05" />
-    <option name="LAST_COMMIT_MESSAGE" value="13-05" />
+    <MESSAGE value="16-25" />
+    <MESSAGE value="16-30" />
+    <option name="LAST_COMMIT_MESSAGE" value="16-30" />
   </component>
 </project>
