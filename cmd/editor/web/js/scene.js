@@ -52,23 +52,6 @@ const SceneEditor = {
         });
     },
 
-    refreshAssetList() {
-        const container = document.getElementById('assetList');
-        if (!container) return;
-
-        container.innerHTML = '';
-
-        if (AppState.assetPaths.length === 0) {
-            container.innerHTML = '<p class="empty-state">Нет изображений</p>';
-            return;
-        }
-
-        AppState.assetPaths.forEach((path, index) => {
-            const item = UI.createAssetItem(path, index);
-            container.appendChild(item);
-        });
-    },
-
     async createScene() {
         if (!AppState.currentProjectData) {
             alert('Сначала создайте или загрузите проект');

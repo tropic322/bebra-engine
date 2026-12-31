@@ -237,15 +237,15 @@ body {
     border-radius: 3px;
 }
 
-/* Asset List */
-.asset-list, .scene-list {
+/* Scene List */
+.scene-list {
     margin-top: 0.75rem;
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
 }
 
-.asset-item, .scene-item {
+.scene-item {
     display: flex;
     align-items: center;
     padding: 0.5rem 0.75rem;
@@ -257,17 +257,17 @@ body {
     font-size: 0.85rem;
 }
 
-.asset-item:hover, .scene-item:hover {
+.scene-item:hover {
     background: var(--bg-hover);
     border-color: var(--accent);
 }
 
-.asset-item.selected, .scene-item.selected {
+.scene-item.selected {
     background: var(--bg-hover);
     border-color: var(--accent);
 }
 
-.asset-item .icon, .scene-item .icon {
+.scene-item .icon {
     margin-right: 0.5rem;
     font-size: 0.9rem;
 }

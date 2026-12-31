@@ -9,8 +9,6 @@ const AppState = {
     currentProjectData: null,
     currentScene: null,
     currentSceneID: null,
-    assetPaths: [],
-    selectedAssetIndex: -1,
     selectedSceneIndex: -1,
     apiBase: 'http://localhost:8765/api',
 };
@@ -221,31 +219,6 @@ const UI = {
         console.log(`[${type}] ${message}`);
     },
 
-    createAssetItem(path, index) {
-        const div = document.createElement('div');
-        div.className = 'asset-item';
-        div.dataset.index = index;
-
-        const icon = document.createElement('span');
-        icon.className = 'icon';
-        icon.textContent = '🖼️';
-
-        const name = document.createElement('span');
-        name.textContent = path.split('\\').pop().split('/').pop();
-
-        div.appendChild(icon);
-        div.appendChild(name);
-
-        div.addEventListener('click', () => {
-            document.querySelectorAll('.asset-item').forEach(a => a.classList.remove('selected'));
-            div.classList.add('selected');
-            AppState.selectedAssetIndex = index;
-            UI.loadImageIntoViewport(path);
-        });
-
-        return div;
-    },
-
     createSceneItem(sceneID, index) {
         const div = document.createElement('div');
         div.className = 'scene-item';
@@ -443,8 +416,6 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             if (paths.length > 0) {
-                AppState.assetPaths.push(paths[0]);
-                SceneEditor.refreshAssetList();
                 UI.loadImageIntoViewport(paths[0]);
 
                 // Сохраняем фон в текущую сцену
@@ -472,27 +443,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Asset browser — Загрузить изображения
-    const btnLoadAssets = document.getElementById('btnLoadAssets');
-    if (btnLoadAssets) {
-        btnLoadAssets.addEventListener('click', async () => {
-            console.log('btnLoadAssets clicked');
-            const paths = await API.openFileDialog({
-                title: 'Выберите изображения',
-                filters: ['png', 'jpg', 'jpeg', 'bmp', 'webp'],
-                multiple: true,
-            });
-
-            paths.forEach(p => {
-                if (!AppState.assetPaths.includes(p)) {
-                    AppState.assetPaths.push(p);
-                }
-            });
-
-            SceneEditor.refreshAssetList();
-        });
-    }
-
     // Modal close
     const btnCloseModal = document.getElementById('btnCloseModal');
     if (btnCloseModal) {
@@ -516,7 +466,6 @@ const App = {
     showEditor() {
         UI.showScreen('editorScreen');
         SceneEditor.refreshSceneList();
-        SceneEditor.refreshAssetList();
 
         // Загружаем первую сцену если есть
         if (AppState.currentProject && AppState.currentProject.scenes) {
