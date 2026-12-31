@@ -84,29 +84,70 @@ const API = {
         }
     },
 
-    /** Открыть диалог выбора файлов (через PowerShell) */
+    /** Открыть диалог выбора файлов (через скрытый input) и загрузить на сервер */
     async openFileDialog(options = {}) {
-        const req = {
-            id: 'req_' + Date.now(),
-            title: options.title || 'Выберите файл',
-            filters: options.filters || ['png', 'jpg', 'jpeg', 'bmp', 'webp'],
-            multiple: options.multiple || false,
-        };
-        const result = await this.post('openFileDialog', req);
-        if (result && result.cancelled) return [];
-        return result ? result.paths : [];
+        return new Promise((resolve) => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.multiple = options.multiple || false;
+
+            // Конвертируем фильтры в accept атрибут
+            const accept = (options.filters || ['png', 'jpg', 'jpeg', 'bmp', 'webp'])
+                .map(f => '.' + f)
+                .join(',');
+            input.accept = accept;
+
+            input.onchange = async () => {
+                const files = Array.from(input.files);
+                if (files.length === 0) {
+                    resolve([]);
+                    input.remove();
+                    return;
+                }
+
+                try {
+                    const paths = [];
+                    for (const file of files) {
+                        const formData = new FormData();
+                        formData.append('file', file, file.name);
+
+                        const response = await fetch(`${AppState.apiBase}/uploadFile`, {
+                            method: 'POST',
+                            body: formData,
+                        });
+
+                        if (!response.ok) {
+                            const text = await response.text();
+                            throw new Error(text);
+                        }
+
+                        const result = await response.json();
+                        paths.push(result.path);
+                    }
+                    resolve(paths);
+                } catch (err) {
+                    console.error('Upload failed:', err);
+                    alert('Ошибка загрузки файлов: ' + err.message);
+                    resolve([]);
+                }
+                input.remove();
+            };
+
+            input.oncancel = () => {
+                resolve([]);
+                input.remove();
+            };
+
+            input.click();
+        });
     },
 
-    /** Открыть диалог сохранения файла */
+    /** Открыть диалог сохранения файла (через Blob download) */
     async saveFileDialog(options = {}) {
-        const req = {
-            id: 'req_' + Date.now(),
-            title: options.title || 'Сохранить файл',
-            filters: options.filters || ['json'],
-        };
-        const result = await this.post('saveFileDialog', req);
-        if (result && result.cancelled) return null;
-        return result && result.paths.length > 0 ? result.paths[0] : null;
+        // Браузер не может сохранять произвольные файлы, только через download
+        const name = prompt('Введите имя файла:', options.defaultName || 'project.json');
+        if (!name) return null;
+        return name;
     },
 };
 
@@ -192,34 +233,66 @@ const UI = {
         div.appendChild(icon);
         div.appendChild(name);
 
-        div.addEventListener('click', () => {
+        div.addEventListener('click', async () => {
             document.querySelectorAll('.scene-item').forEach(s => s.classList.remove('selected'));
             div.classList.add('selected');
             AppState.selectedSceneIndex = index;
-            UI.selectScene(sceneID);
+            await UI.selectScene(sceneID);
         });
 
         return div;
     },
 
-    loadImageIntoViewport(path) {
+    async loadImageIntoViewport(path) {
+        console.log('loadImageIntoViewport:', path);
         const img = document.getElementById('viewportImage');
         const placeholder = document.getElementById('viewportPlaceholder');
 
-        if (img && path) {
-            img.src = path;
-            img.style.display = 'block';
-            if (placeholder) placeholder.style.display = 'none';
-        } else {
+        if (!img || !path) {
             if (img) img.style.display = 'none';
             if (placeholder) placeholder.style.display = 'block';
+            return;
+        }
+
+        try {
+            const result = await API.post('loadImage', { path: path });
+            console.log('Image loaded, dataURL length:', result?.dataURL?.length);
+            if (result && result.dataURL) {
+                img.src = result.dataURL;
+                img.style.display = 'block';
+                if (placeholder) placeholder.style.display = 'none';
+            } else {
+                console.error('No dataURL in response:', result);
+                alert('Ошибка загрузки изображения');
+            }
+        } catch (err) {
+            console.error('Failed to load image:', err);
+            alert('Ошибка загрузки изображения: ' + err.message);
         }
     },
 
-    selectScene(sceneID) {
+    async selectScene(sceneID) {
         AppState.currentSceneID = sceneID;
         if (AppState.currentProject && AppState.currentProject.scenes) {
             AppState.currentScene = AppState.currentProject.scenes[sceneID];
+        }
+
+        // Включаем кнопку "Добавить фон" когда сцена выбрана
+        const btnAddBg = document.getElementById('btnAddBackground');
+        if (btnAddBg) {
+            btnAddBg.disabled = false;
+        }
+
+        // Загружаем фон сцены в viewport
+        if (AppState.currentScene && AppState.currentScene.background && AppState.currentScene.background.imagePath) {
+            console.log('Loading scene background:', AppState.currentScene.background.imagePath);
+            await UI.loadImageIntoViewport(AppState.currentScene.background.imagePath);
+        } else {
+            console.log('No background for scene:', sceneID);
+            const img = document.getElementById('viewportImage');
+            const placeholder = document.getElementById('viewportPlaceholder');
+            if (img) img.style.display = 'none';
+            if (placeholder) placeholder.style.display = 'block';
         }
 
         if (SceneEditor) SceneEditor.updateInspector(AppState.currentScene);
@@ -228,135 +301,205 @@ const UI = {
 };
 
 // ===== Инициализация =====
+console.log('DOM loading...');
+
 document.addEventListener('DOMContentLoaded', () => {
-    console.log('Editor UI initialized');
+    console.log('Editor UI initialized - DOM loaded');
+    console.log('btnCreateProject:', document.getElementById('btnCreateProject'));
+    console.log('btnLoadProject:', document.getElementById('btnLoadProject'));
 
     // Главное меню — Создать проект
-    document.getElementById('btnCreateProject').addEventListener('click', async () => {
-        console.log('btnCreateProject clicked');
-        const name = prompt('Введите название проекта:');
-        if (!name) return;
+    const btnCreateProject = document.getElementById('btnCreateProject');
+    if (btnCreateProject) {
+        btnCreateProject.addEventListener('click', async () => {
+            console.log('btnCreateProject clicked');
+            const name = prompt('Введите название проекта:');
+            if (!name) return;
 
-        try {
-            console.log('Creating project:', name);
-            const result = await API.get('createProject', { name: name });
-            console.log('Project created:', result);
-            if (result && result.error) {
-                alert('Ошибка: ' + result.error);
-                return;
+            try {
+                console.log('Creating project:', name);
+                const result = await API.get('createProject', { name: name });
+                console.log('Project created:', result);
+                if (result && result.error) {
+                    alert('Ошибка: ' + result.error);
+                    return;
+                }
+                AppState.currentProjectData = result;
+                AppState.currentProject = result;
+                UI.showToast(`Проект "${name}" создан`);
+                App.showEditor();
+            } catch (err) {
+                console.error('Create project failed:', err);
+                alert('Ошибка создания проекта: ' + err.message);
             }
-            AppState.currentProjectData = result;
-            AppState.currentProject = result;
-            UI.showToast(`Проект "${name}" создан`);
-            App.showEditor();
-        } catch (err) {
-            console.error('Create project failed:', err);
-            alert('Ошибка создания проекта: ' + err.message);
-        }
-    });
+        });
+    } else {
+        console.error('btnCreateProject not found!');
+    }
 
     // Главное меню — Загрузить проект
-    document.getElementById('btnLoadProject').addEventListener('click', async () => {
-        console.log('btnLoadProject clicked');
-        try {
-            const paths = await API.openFileDialog({
-                title: 'Выберите проект',
-                filters: ['json'],
-            });
+    const btnLoadProject = document.getElementById('btnLoadProject');
+    if (btnLoadProject) {
+        btnLoadProject.addEventListener('click', async () => {
+            console.log('btnLoadProject clicked');
+            try {
+                // Загружаем список проектов с сервера
+                const projects = await API.get('getProjectList');
+                console.log('Projects list:', projects);
 
-            if (paths.length === 0) return;
+                if (!projects || projects.length === 0) {
+                    alert('Нет доступных проектов');
+                    return;
+                }
 
-            const result = await API.get('loadProject', { path: paths[0] });
-            if (result && result.error) {
-                alert('Ошибка: ' + result.error);
-                return;
+                // Показываем список для выбора
+                let options = projects.map((p, i) => `${i + 1}. ${p.name}`).join('\n');
+                const choice = prompt(`Выберите проект:\n${options}\n\nВведите номер:`);
+                const index = parseInt(choice) - 1;
+
+                if (isNaN(index) || index < 0 || index >= projects.length) {
+                    alert('Неверный номер');
+                    return;
+                }
+
+                const selected = projects[index];
+                const projectPath = `projects/${selected.file}`;
+
+                const result = await API.get('loadProject', { path: projectPath });
+                if (result && result.error) {
+                    alert('Ошибка: ' + result.error);
+                    return;
+                }
+
+                AppState.currentProjectData = result;
+                AppState.currentProject = result;
+
+                UI.showToast(`Проект "${result.name}" загружен`);
+                App.showEditor();
+            } catch (err) {
+                console.error('Load project failed:', err);
+                alert('Ошибка загрузки проекта: ' + err.message);
             }
-
-            AppState.currentProjectData = result;
-            AppState.currentProject = result;
-
-            UI.showToast(`Проект "${result.name}" загружен`);
-            App.showEditor();
-        } catch (err) {
-            console.error('Load project failed:', err);
-            alert('Ошибка загрузки проекта: ' + err.message);
-        }
-    });
+        });
+    } else {
+        console.error('btnLoadProject not found!');
+    }
 
     // Главное меню — Выйти
-    document.getElementById('btnQuit').addEventListener('click', () => {
-        if (confirm('Закрыть редактор?')) {
-            window.close();
-        }
-    });
-
-    // Editor — Toolbar
-    document.getElementById('btnBack').addEventListener('click', () => {
-        console.log('btnBack clicked');
-        UI.showScreen('mainMenu');
-    });
-
-    document.getElementById('btnNewScene').addEventListener('click', async () => {
-        console.log('btnNewScene clicked');
-        if (!AppState.currentProjectData) {
-            alert('Сначала создайте или загрузите проект');
-            return;
-        }
-        await SceneEditor.createScene();
-    });
-
-    document.getElementById('btnAddBackground').addEventListener('click', async () => {
-        console.log('btnAddBackground clicked');
-        const paths = await API.openFileDialog({
-            title: 'Выберите фоновое изображение',
-            filters: ['png', 'jpg', 'jpeg', 'bmp', 'webp'],
-        });
-
-        if (paths.length > 0) {
-            AppState.assetPaths.push(paths[0]);
-            SceneEditor.refreshAssetList();
-            UI.loadImageIntoViewport(paths[0]);
-        }
-    });
-
-    document.getElementById('btnSaveProject').addEventListener('click', async () => {
-        console.log('btnSaveProject clicked');
-        await ProjectManager.saveProject();
-    });
-
-    document.getElementById('btnPreview').addEventListener('click', () => {
-        console.log('btnPreview clicked');
-        UI.showToast('Предпросмотр: используйте загруженное изображение');
-    });
-
-    // Asset browser — Загрузить изображения
-    document.getElementById('btnLoadAssets').addEventListener('click', async () => {
-        console.log('btnLoadAssets clicked');
-        const paths = await API.openFileDialog({
-            title: 'Выберите изображения',
-            filters: ['png', 'jpg', 'jpeg', 'bmp', 'webp'],
-            multiple: true,
-        });
-
-        paths.forEach(p => {
-            if (!AppState.assetPaths.includes(p)) {
-                AppState.assetPaths.push(p);
+    const btnQuit = document.getElementById('btnQuit');
+    if (btnQuit) {
+        btnQuit.addEventListener('click', () => {
+            if (confirm('Закрыть редактор?')) {
+                window.close();
             }
         });
+    }
 
-        SceneEditor.refreshAssetList();
-    });
+    // Editor — Toolbar
+    const btnBack = document.getElementById('btnBack');
+    if (btnBack) {
+        btnBack.addEventListener('click', () => {
+            console.log('btnBack clicked');
+            // Сбрасываем выбор сцены и блокируем кнопку
+            AppState.currentSceneID = null;
+            const btnAddBg = document.getElementById('btnAddBackground');
+            if (btnAddBg) btnAddBg.disabled = true;
+            UI.showScreen('mainMenu');
+        });
+    }
+
+    const btnNewScene = document.getElementById('btnNewScene');
+    if (btnNewScene) {
+        btnNewScene.addEventListener('click', async () => {
+            console.log('btnNewScene clicked');
+            if (!AppState.currentProjectData) {
+                alert('Сначала создайте или загрузите проект');
+                return;
+            }
+            await SceneEditor.createScene();
+        });
+    }
+
+    const btnAddBackground = document.getElementById('btnAddBackground');
+    if (btnAddBackground) {
+        btnAddBackground.addEventListener('click', async () => {
+            console.log('btnAddBackground clicked');
+            if (!AppState.currentSceneID) {
+                alert('Сначала выберите сцену');
+                return;
+            }
+            const paths = await API.openFileDialog({
+                title: 'Выберите фоновое изображение',
+                filters: ['png', 'jpg', 'jpeg', 'bmp', 'webp'],
+            });
+
+            if (paths.length > 0) {
+                AppState.assetPaths.push(paths[0]);
+                SceneEditor.refreshAssetList();
+                UI.loadImageIntoViewport(paths[0]);
+
+                // Сохраняем фон в текущую сцену
+                if (AppState.currentProject && AppState.currentProject.scenes) {
+                    const scene = AppState.currentProject.scenes[AppState.currentSceneID];
+                    if (scene) {
+                        scene.background = {
+                            imagePath: paths[0],
+                            position: 'center',
+                            scale: 1.0,
+                        };
+                        AppState.currentProjectData = JSON.parse(JSON.stringify(AppState.currentProject));
+                        console.log('Фон сохранён в сцену:', AppState.currentSceneID, scene.background);
+                    }
+                }
+            }
+        });
+    }
+
+    const btnSaveProject = document.getElementById('btnSaveProject');
+    if (btnSaveProject) {
+        btnSaveProject.addEventListener('click', async () => {
+            console.log('btnSaveProject clicked');
+            await ProjectManager.saveProject();
+        });
+    }
+
+    // Asset browser — Загрузить изображения
+    const btnLoadAssets = document.getElementById('btnLoadAssets');
+    if (btnLoadAssets) {
+        btnLoadAssets.addEventListener('click', async () => {
+            console.log('btnLoadAssets clicked');
+            const paths = await API.openFileDialog({
+                title: 'Выберите изображения',
+                filters: ['png', 'jpg', 'jpeg', 'bmp', 'webp'],
+                multiple: true,
+            });
+
+            paths.forEach(p => {
+                if (!AppState.assetPaths.includes(p)) {
+                    AppState.assetPaths.push(p);
+                }
+            });
+
+            SceneEditor.refreshAssetList();
+        });
+    }
 
     // Modal close
-    document.getElementById('btnCloseModal').addEventListener('click', () => {
-        UI.hideModal();
-    });
-
-    document.getElementById('modalOverlay').addEventListener('click', (e) => {
-        if (e.target === e.currentTarget) {
+    const btnCloseModal = document.getElementById('btnCloseModal');
+    if (btnCloseModal) {
+        btnCloseModal.addEventListener('click', () => {
             UI.hideModal();
-        }
-    });
+        });
+    }
+
+    const modalOverlay = document.getElementById('modalOverlay');
+    if (modalOverlay) {
+        modalOverlay.addEventListener('click', (e) => {
+            if (e.target === e.currentTarget) {
+                UI.hideModal();
+            }
+        });
+    }
 });
 
 // ===== App Namespace =====
@@ -365,6 +508,15 @@ const App = {
         UI.showScreen('editorScreen');
         SceneEditor.refreshSceneList();
         SceneEditor.refreshAssetList();
+
+        // Загружаем первую сцену если есть
+        if (AppState.currentProject && AppState.currentProject.scenes) {
+            const sceneIDs = Object.keys(AppState.currentProject.scenes);
+            if (sceneIDs.length > 0) {
+                UI.selectScene(sceneIDs[0]);
+            }
+        }
+
         GraphManager.init();
     },
 };

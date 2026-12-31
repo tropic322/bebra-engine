@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/base64"
 	"embed"
 	"encoding/json"
 	"fmt"
 	"html"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,6 +20,9 @@ import (
 	"bebra-engine-go/internal/project"
 	"bebra-engine-go/pkg/scene"
 )
+
+// currentProjectPath — путь к текущему проекту (для upload).
+var currentProjectPath string
 
 //go:embed web/index.html web/css/style.css web/js/main.js web/js/graph.js web/js/scene.js web/js/project.js
 var webFS embed.FS
@@ -149,10 +154,11 @@ func extractEmbeddedFiles(destDir string) error {
 
 // handleAPI — обработчик API запросов.
 func handleAPI(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	log.Printf("API: %s %s", r.Method, r.URL.Path)
 
 	if r.Method == "OPTIONS" {
 		w.WriteHeader(http.StatusOK)
@@ -187,6 +193,10 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 		handleOpenFileDialog(w, r)
 	case "saveFileDialog":
 		handleSaveFileDialog(w, r)
+	case "loadImage":
+		handleLoadImage(w, r)
+	case "uploadFile":
+		handleUploadFile(w, r)
 	default:
 		http.Error(w, fmt.Sprintf(`{"error":"unknown method: %s"}`, method), http.StatusNotFound)
 	}
@@ -209,9 +219,10 @@ func handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	log.Printf("Проект создан: %s", projectPath)
 
 	state.projectList = loadProjectList(state.projectsDir)
-	data, _ := json.Marshal(map[string]string{"path": projectPath, "id": p.ID, "name": p.Name})
-	w.WriteHeader(http.StatusOK)
-	w.Write(data)
+	currentProjectPath = projectPath
+	result := map[string]string{"path": projectPath, "id": p.ID, "name": p.Name}
+	log.Printf("Returning project data: %v", result)
+	json.NewEncoder(w).Encode(result)
 }
 
 // handleLoadProject — загрузка проекта.
@@ -228,9 +239,10 @@ func handleLoadProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
 		return
 	}
-	data, _ := json.Marshal(p)
 	log.Printf("Проект загружен: %s (%d сцен)", p.ID, len(p.Scenes))
-	w.Write(data)
+	currentProjectPath = path
+	log.Printf("Returning project data: %+v", p)
+	json.NewEncoder(w).Encode(p)
 }
 
 // handleSaveProject — сохранение проекта.
@@ -258,8 +270,9 @@ func handleSaveProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("Проект сохранён: %s (%d сцен)", projectPath, len(p.Scenes))
+	currentProjectPath = projectPath
 
-	w.Write([]byte(`{"success":true}`))
+	json.NewEncoder(w).Encode(map[string]bool{"success": true})
 }
 
 // handleGetProjectList — получение списка проектов.
@@ -268,8 +281,8 @@ func handleGetProjectList(w http.ResponseWriter, r *http.Request) {
 	list := state.projectList
 	state.mu.RUnlock()
 
-	data, _ := json.Marshal(list)
-	w.Write(data)
+	log.Printf("Returning project list: %d projects", len(list))
+	json.NewEncoder(w).Encode(list)
 }
 
 // handleGetScenes — получение сцен проекта.
@@ -280,8 +293,8 @@ func handleGetScenes(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
 		return
 	}
-	data, _ := json.Marshal(p.Scenes)
-	w.Write(data)
+	log.Printf("Returning scenes for project %s: %d scenes", p.ID, len(p.Scenes))
+	json.NewEncoder(w).Encode(p.Scenes)
 }
 
 // handleCreateScene — создание сцены.
@@ -324,8 +337,8 @@ func handleCreateScene(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Scenes[input.SceneID] = s
 
-	data, _ := json.Marshal(p)
-	w.Write(data)
+	log.Printf("Scene created: %s in project %s", input.SceneID, p.ID)
+	json.NewEncoder(w).Encode(p)
 }
 
 // handleSaveScene — сохранение сцены.
@@ -352,7 +365,7 @@ func handleSaveScene(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
 		return
 	}
-	w.Write([]byte(`{"success":true}`))
+	json.NewEncoder(w).Encode(map[string]bool{"success": true})
 }
 
 // handleOpenFileDialog — открытие диалога выбора файлов.
@@ -392,8 +405,8 @@ func handleOpenFileDialog(w http.ResponseWriter, r *http.Request) {
 		Cancelled: cancelled,
 		Paths:     paths,
 	}
-	data, _ := json.Marshal(resp)
-	w.Write(data)
+	log.Printf("FileDialog response: cancelled=%v paths=%v", resp.Cancelled, resp.Paths)
+	json.NewEncoder(w).Encode(resp)
 }
 
 // handleSaveFileDialog — открытие диалога сохранения.
@@ -436,8 +449,8 @@ func handleSaveFileDialog(w http.ResponseWriter, r *http.Request) {
 	if !cancelled && path != "" {
 		resp.Paths = []string{path}
 	}
-	data, _ := json.Marshal(resp)
-	w.Write(data)
+	log.Printf("SaveFileDialog response: cancelled=%v paths=%v", resp.Cancelled, resp.Paths)
+	json.NewEncoder(w).Encode(resp)
 }
 
 // loadProjectList — загружает список проектов.
@@ -537,4 +550,110 @@ func saveFileDialogWindows(title string, filters []string) (string, bool, error)
 	}
 
 	return result, false, nil
+}
+
+// handleUploadFile — загружает файл на сервер.
+func handleUploadFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	if currentProjectPath == "" {
+		http.Error(w, `{"error":"no project loaded"}`, http.StatusBadRequest)
+		return
+	}
+
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
+
+	// Создаём папку assets в проекте
+	projectDir := filepath.Dir(currentProjectPath)
+	assetsDir := filepath.Join(projectDir, "assets")
+	if err := os.MkdirAll(assetsDir, 0755); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+
+	// Сохраняем файл
+	safeName := sanitizeFilename(header.Filename)
+	destPath := filepath.Join(assetsDir, safeName)
+
+	dest, err := os.Create(destPath)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+	defer dest.Close()
+
+	if _, err := io.Copy(dest, file); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+
+	log.Printf("Файл загружен: %s -> %s", header.Filename, destPath)
+	json.NewEncoder(w).Encode(map[string]string{"path": destPath})
+}
+
+// sanitizeFilename — убирает опасные символы из имени файла.
+func sanitizeFilename(name string) string {
+	name = filepath.Base(name)
+	name = strings.ReplaceAll(name, "\\", "_")
+	name = strings.ReplaceAll(name, "/", "_")
+	name = strings.ReplaceAll(name, ":", "_")
+	return name
+}
+
+// handleLoadImage — загружает изображение и возвращает data URL.
+func handleLoadImage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+
+	if req.Path == "" {
+		http.Error(w, `{"error":"missing path"}`, http.StatusBadRequest)
+		return
+	}
+
+	data, err := os.ReadFile(req.Path)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+
+	// Определяем MIME тип
+	ext := strings.ToLower(filepath.Ext(req.Path))
+	mimeType := mime.TypeByExtension(ext)
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+
+	encoded := base64.StdEncoding.EncodeToString(data)
+	dataURL := fmt.Sprintf("data:%s;base64,%s", mimeType, encoded)
+
+	result := map[string]string{
+		"dataURL": dataURL,
+		"path":    req.Path,
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(result)
 }
