@@ -193,6 +193,8 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 		handleOpenFileDialog(w, r)
 	case "saveFileDialog":
 		handleSaveFileDialog(w, r)
+	case "openExplorer":
+		handleOpenExplorer(w, r)
 	case "loadImage":
 		handleLoadImage(w, r)
 	case "uploadFile":
@@ -365,6 +367,47 @@ func handleSaveScene(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
 		return
 	}
+	json.NewEncoder(w).Encode(map[string]bool{"success": true})
+}
+
+// handleOpenExplorer — открывает проводник в папке projects.
+func handleOpenExplorer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		Folder string `json:"folder"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+
+	// Формируем полный путь к папке
+	var folderPath string
+	if req.Folder == "projects" {
+		folderPath = state.projectsDir
+	} else {
+		folderPath = req.Folder
+	}
+
+	// Открываем проводник
+	cmd := exec.Command("explorer.exe", folderPath)
+	if err := cmd.Start(); err != nil {
+		log.Printf("Ошибка открытия проводника: %v", err)
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+
+	log.Printf("Открыт проводник: %s", folderPath)
 	json.NewEncoder(w).Encode(map[string]bool{"success": true})
 }
 

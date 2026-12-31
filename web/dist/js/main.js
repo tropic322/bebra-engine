@@ -142,6 +142,34 @@ const API = {
         });
     },
 
+    /** Открыть диалог выбора проекта (.json) */
+    openProjectDialog() {
+        return new Promise((resolve) => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = '.json';
+
+            input.onchange = () => {
+                const files = Array.from(input.files);
+                if (files.length === 0) {
+                    resolve([]);
+                } else {
+                    // Возвращаем имя файла — сервер подставит путь
+                    const fileName = files[0].name;
+                    resolve([`projects/${fileName}`]);
+                }
+                input.remove();
+            };
+
+            input.oncancel = () => {
+                resolve([]);
+                input.remove();
+            };
+
+            input.click();
+        });
+    },
+
     /** Открыть диалог сохранения файла (через Blob download) */
     async saveFileDialog(options = {}) {
         // Браузер не может сохранять произвольные файлы, только через download
@@ -343,29 +371,10 @@ document.addEventListener('DOMContentLoaded', () => {
         btnLoadProject.addEventListener('click', async () => {
             console.log('btnLoadProject clicked');
             try {
-                // Загружаем список проектов с сервера
-                const projects = await API.get('getProjectList');
-                console.log('Projects list:', projects);
+                const paths = await API.openProjectDialog();
+                if (paths.length === 0) return;
 
-                if (!projects || projects.length === 0) {
-                    alert('Нет доступных проектов');
-                    return;
-                }
-
-                // Показываем список для выбора
-                let options = projects.map((p, i) => `${i + 1}. ${p.name}`).join('\n');
-                const choice = prompt(`Выберите проект:\n${options}\n\nВведите номер:`);
-                const index = parseInt(choice) - 1;
-
-                if (isNaN(index) || index < 0 || index >= projects.length) {
-                    alert('Неверный номер');
-                    return;
-                }
-
-                const selected = projects[index];
-                const projectPath = `projects/${selected.file}`;
-
-                const result = await API.get('loadProject', { path: projectPath });
+                const result = await API.get('loadProject', { path: paths[0] });
                 if (result && result.error) {
                     alert('Ошибка: ' + result.error);
                     return;

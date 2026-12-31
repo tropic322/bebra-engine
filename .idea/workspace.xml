@@ -1,14 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="9e84c1f2-82db-46a1-a2ae-0baf7546b355" name="Changes" comment="18-11">
-      <change beforePath="$PROJECT_DIR$/.gigaide/gigaide.properties" beforeDir="false" afterPath="$PROJECT_DIR$/.gigaide/gigaide.properties" afterDir="false" />
+    <list default="true" id="9e84c1f2-82db-46a1-a2ae-0baf7546b355" name="Changes" comment="13-05">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cmd/editor/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/editor/main.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmd/editor/web/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/editor/web/index.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cmd/editor/web/js/main.js" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/editor/web/js/main.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/editor.exe" beforeDir="false" afterPath="$PROJECT_DIR$/editor.exe" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/web/dist/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/web/dist/index.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/web/dist/js/main.js" beforeDir="false" afterPath="$PROJECT_DIR$/web/dist/js/main.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
@@ -112,6 +109,7 @@
     <MESSAGE value="13-43" />
     <MESSAGE value="16-35" />
     <MESSAGE value="18-11" />
-    <option name="LAST_COMMIT_MESSAGE" value="18-11" />
+    <MESSAGE value="13-05" />
+    <option name="LAST_COMMIT_MESSAGE" value="13-05" />
   </component>
 </project>
