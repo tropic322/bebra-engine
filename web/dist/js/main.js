@@ -297,7 +297,6 @@ const UI = {
         }
 
         if (SceneEditor) SceneEditor.updateInspector(AppState.currentScene);
-        if (GraphManager) GraphManager.highlightNode(sceneID);
     },
 };
 
@@ -475,6 +474,6 @@ const App = {
             }
         }
 
-        GraphManager.init();
+
     },
 };

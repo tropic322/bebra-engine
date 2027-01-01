@@ -76,7 +76,6 @@ const SceneEditor = {
             AppState.currentProject = result;
 
             this.refreshSceneList();
-            GraphManager.refresh();
             UI.selectScene(sceneID);
             UI.showToast(`Сцена "${sceneID}" создана`);
         } catch (err) {
@@ -99,22 +98,6 @@ const SceneEditor = {
                 <input type="text" value="${scene.id || ''}" readonly>
             </div>
         `;
-
-        if (scene.background) {
-            html += `
-                <div class="inspector-field">
-                    <label>Фон</label>
-                    <input type="text" value="${scene.background.imagePath || ''}" readonly>
-                </div>
-            `;
-        } else {
-            html += `
-                <div class="inspector-field">
-                    <label>Фон</label>
-                    <p style="color: var(--text-muted); font-size: 0.85rem;">Не установлен</p>
-                </div>
-            `;
-        }
 
         if (scene.nodes && Object.keys(scene.nodes).length > 0) {
             html += `<div style="margin-top: 1rem;"><label style="font-size: 0.75rem; font-weight: 600; text-transform: uppercase; color: var(--text-secondary);">Узлы сцены</label>`;
