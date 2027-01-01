@@ -195,6 +195,8 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 		handleSaveFileDialog(w, r)
 	case "openExplorer":
 		handleOpenExplorer(w, r)
+	case "loadProjectFile":
+		handleLoadProjectFile(w, r)
 	case "loadImage":
 		handleLoadImage(w, r)
 	case "uploadFile":
@@ -204,7 +206,7 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleCreateProject — создание проекта.
+// handleCreateProject — создание проекта в виде папки.
 func handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")
 	if name == "" {
@@ -213,12 +215,22 @@ func handleCreateProject(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Создание проекта: %s", name)
 	p := project.NewDefault(name)
-	projectPath := filepath.Join(state.projectsDir, p.ID+".json")
+	projectDir := filepath.Join(state.projectsDir, p.ID)
+	if err := os.MkdirAll(projectDir, 0755); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+	resourcesDir := filepath.Join(projectDir, "resources")
+	if err := os.MkdirAll(resourcesDir, 0755); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+		return
+	}
+	projectPath := filepath.Join(projectDir, p.ID+".json")
 	if err := project.Save(p, projectPath); err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
 		return
 	}
-	log.Printf("Проект создан: %s", projectPath)
+	log.Printf("Проект создан: %s", projectDir)
 
 	state.projectList = loadProjectList(state.projectsDir)
 	currentProjectPath = projectPath
@@ -227,11 +239,19 @@ func handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(result)
 }
 
-// handleLoadProject — загрузка проекта.
+// handleLoadProject — загрузка проекта из json.
 func handleLoadProject(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Query().Get("path")
 	if path == "" {
 		http.Error(w, `{"error":"missing path"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Проверяем наличие папки resources рядом с json
+	projectDir := filepath.Dir(path)
+	resourcesDir := filepath.Join(projectDir, "resources")
+	if _, err := os.Stat(resourcesDir); os.IsNotExist(err) {
+		http.Error(w, `{"error":"папка resources не найдена"}`, http.StatusBadRequest)
 		return
 	}
 
@@ -241,7 +261,7 @@ func handleLoadProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
 		return
 	}
-	log.Printf("Проект загружен: %s (%d сцен)", p.ID, len(p.Scenes))
+	log.Printf("Проект загружен: %s (%d сцен)", projectDir, len(p.Scenes))
 	currentProjectPath = path
 	log.Printf("Returning project data: %+v", p)
 	json.NewEncoder(w).Encode(p)
@@ -266,13 +286,12 @@ func handleSaveProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	projectPath := filepath.Join(state.projectsDir, p.ID+".json")
+	projectPath := currentProjectPath
 	if err := project.Save(&p, projectPath); err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
 		return
 	}
 	log.Printf("Проект сохранён: %s (%d сцен)", projectPath, len(p.Scenes))
-	currentProjectPath = projectPath
 
 	json.NewEncoder(w).Encode(map[string]bool{"success": true})
 }
@@ -362,8 +381,7 @@ func handleSaveScene(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	projectPath := filepath.Join(state.projectsDir, p.ID+".json")
-	if err := project.Save(&p, projectPath); err != nil {
+	if err := project.Save(&p, currentProjectPath); err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
 		return
 	}
@@ -409,6 +427,72 @@ func handleOpenExplorer(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Открыт проводник: %s", folderPath)
 	json.NewEncoder(w).Encode(map[string]bool{"success": true})
+}
+
+// handleLoadProjectFile — загружает проект из содержимого файла (от браузера).
+func handleLoadProjectFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"failed to read body"}`, http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+
+	if req.Content == "" {
+		http.Error(w, `{"error":"missing content"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Парсим JSON проекта
+	var p scene.Project
+	if err := json.Unmarshal([]byte(req.Content), &p); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusBadRequest)
+		return
+	}
+
+	// Проверяем, существует ли уже проект с таким ID
+	projectDir := filepath.Join(state.projectsDir, p.ID)
+	projectPath := filepath.Join(projectDir, p.ID+".json")
+
+	// Если проект уже существует, используем существующую папку
+	if _, err := os.Stat(projectDir); err == nil {
+		// Проект существует, загружаем из существующей папки
+		projectPath = filepath.Join(projectDir, p.ID+".json")
+	} else {
+		// Создаём новую папку проекта
+		if err := os.MkdirAll(projectDir, 0755); err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+			return
+		}
+		resourcesDir := filepath.Join(projectDir, "resources")
+		if err := os.MkdirAll(resourcesDir, 0755); err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+			return
+		}
+		// Сохраняем проект
+		if err := project.Save(&p, projectPath); err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
+			return
+		}
+	}
+
+	log.Printf("Проект загружен из файла: %s", projectDir)
+	currentProjectPath = projectPath
+
+	// Возвращаем путь к проекту
+	json.NewEncoder(w).Encode(map[string]string{"path": projectPath})
 }
 
 // handleOpenFileDialog — открытие диалога выбора файлов.
@@ -509,34 +593,56 @@ func loadProjectList(folder string) []map[string]string {
 	return projects
 }
 
-// openFileDialogWindows — открывает диалог выбора файлов через PowerShell.
+// openFileDialogWindows — открывает диалог выбора файлов через VBS.
 func openFileDialogWindows(title string, filters []string, multiple bool) ([]string, bool, error) {
-	filterParts := make([]string, 0, len(filters))
-	for _, ext := range filters {
-		filterParts = append(filterParts, fmt.Sprintf("%s files|*.%s", strings.ToUpper(ext), ext))
-	}
-	filterParts = append(filterParts, "All files|*.*")
-	filterStr := strings.Join(filterParts, ";")
+	// Создаём временный VBS скрипт
+	vbsPath := filepath.Join(os.TempDir(), "browse_file.vbs")
+	defer os.Remove(vbsPath)
 
-	psScript := fmt.Sprintf(`
-		Add-Type -AssemblyName System.Windows.Forms
-		$fd = New-Object System.Windows.Forms.OpenFileDialog
-		$fd.Title = "%s"
-		$fd.Filter = "%s"
-		$fd.Multiselect = %s
-		$result = $fd.ShowDialog()
-		if ($result -eq "OK") {
-			if ($fd.Multiselect) { $fd.FileNames -join "|" } else { $fd.FileName }
-		}
+	// Формируем фильтр
+	filterStr := ""
+	for _, ext := range filters {
+		filterStr += fmt.Sprintf("%s files, *.%s|", strings.ToUpper(ext), ext)
+	}
+	filterStr += "Все файлы|*.*"
+
+	vbsContent := fmt.Sprintf(`
+		Dim objDialog
+		Set objDialog = CreateObject("MSComDlg.CommonDialog")
+		objDialog.Filter = "%s"
+		objDialog.InitialDir = "C:\\"
+		objDialog.DialogTitle = "%s"
+		If %s Then
+			objDialog.Flags = &H200
+		End If
+		result = objDialog.ShowOpen()
+		If result Then
+			If %s Then
+				files = Split(objDialog.FileTitle, ",")
+				For i = 0 To UBound(files)
+					If files(i) <> "" Then
+						WScript.Echo objDialog.FilePath & "," & files(i)
+					End If
+				Next
+			Else
+				WScript.Echo objDialog.FilePath & "," & objDialog.FileTitle
+			End If
+		End If
 	`,
-		strings.ReplaceAll(title, `"`, `""`),
 		strings.ReplaceAll(filterStr, `"`, `""`),
-		strings.ToLower(fmt.Sprintf("%t", multiple)),
+		strings.ReplaceAll(title, `"`, `""`),
+		fmt.Sprintf("%t", multiple),
+		fmt.Sprintf("%t", multiple),
 	)
 
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
-	output, err := cmd.Output()
+	if err := os.WriteFile(vbsPath, []byte(vbsContent), 0644); err != nil {
+		return []string{}, false, err
+	}
+
+	cmd := exec.Command("cscript", "//Nologo", vbsPath)
+	output, err := cmd.CombinedOutput()
 	if err != nil {
+		log.Printf("openFileDialogWindows error: %v, output: %s", err, string(output))
 		return []string{}, false, nil
 	}
 
@@ -546,15 +652,29 @@ func openFileDialogWindows(title string, filters []string, multiple bool) ([]str
 	}
 
 	if multiple {
-		paths := strings.Split(result, "|")
+		lines := strings.Split(result, "\n")
 		var cleanPaths []string
-		for _, p := range paths {
-			p = strings.TrimSpace(p)
-			if p != "" {
-				cleanPaths = append(cleanPaths, p)
+		for _, line := range lines {
+			line = strings.TrimSpace(line)
+			if line != "" {
+				// Разбираем "path,filename"
+				lastComma := strings.LastIndex(line, ",")
+				if lastComma > 0 {
+					pathPart := line[:lastComma]
+					namePart := line[lastComma+1:]
+					cleanPaths = append(cleanPaths, filepath.Join(pathPart, namePart))
+				}
 			}
 		}
 		return cleanPaths, false, nil
+	}
+
+	// Разбираем "path,filename"
+	lastComma := strings.LastIndex(result, ",")
+	if lastComma > 0 {
+		pathPart := result[:lastComma]
+		namePart := result[lastComma+1:]
+		return []string{filepath.Join(pathPart, namePart)}, false, nil
 	}
 
 	return []string{result}, false, nil
@@ -595,7 +715,7 @@ func saveFileDialogWindows(title string, filters []string) (string, bool, error)
 	return result, false, nil
 }
 
-// handleUploadFile — загружает файл на сервер.
+// handleUploadFile — копирует файл в resources/ проекта.
 func handleUploadFile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
@@ -614,17 +734,28 @@ func handleUploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	// Создаём папку assets в проекте
+	// Папка resources в проекте
 	projectDir := filepath.Dir(currentProjectPath)
-	assetsDir := filepath.Join(projectDir, "assets")
-	if err := os.MkdirAll(assetsDir, 0755); err != nil {
+	resourcesDir := filepath.Join(projectDir, "resources")
+	if err := os.MkdirAll(resourcesDir, 0755); err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
 		return
 	}
 
-	// Сохраняем файл
+	// Определяем имя файла
 	safeName := sanitizeFilename(header.Filename)
-	destPath := filepath.Join(assetsDir, safeName)
+	destPath := filepath.Join(resourcesDir, safeName)
+
+	// Проверяем, есть ли уже файл с таким именем
+	if _, err := os.Stat(destPath); err == nil {
+		// Файл существует, генерируем уникальное имя с timestamp
+		timestamp := time.Now().Unix()
+		ext := filepath.Ext(safeName)
+		base := strings.TrimSuffix(safeName, ext)
+		uniqueName := fmt.Sprintf("%s_%d%s", base, timestamp, ext)
+		destPath = filepath.Join(resourcesDir, uniqueName)
+		log.Printf("Файл с таким именем уже существует, используем: %s", uniqueName)
+	}
 
 	dest, err := os.Create(destPath)
 	if err != nil {
@@ -638,8 +769,10 @@ func handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("Файл загружен: %s -> %s", header.Filename, destPath)
-	json.NewEncoder(w).Encode(map[string]string{"path": destPath})
+	// Возвращаем относительный путь
+	relativePath := filepath.Join("resources", filepath.Base(destPath))
+	log.Printf("Файл загружен: %s -> %s (относительный: %s)", header.Filename, destPath, relativePath)
+	json.NewEncoder(w).Encode(map[string]string{"path": relativePath})
 }
 
 // sanitizeFilename — убирает опасные символы из имени файла.
@@ -651,7 +784,7 @@ func sanitizeFilename(name string) string {
 	return name
 }
 
-// handleLoadImage — загружает изображение и возвращает data URL.
+// handleLoadImage — загружает изображение из resources/ и возвращает data URL.
 func handleLoadImage(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
@@ -677,14 +810,19 @@ func handleLoadImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := os.ReadFile(req.Path)
+	// req.Path — относительный путь (например "resources/bg.png")
+	// Преобразуем в абсолютный путь относительно текущей папки проекта
+	projectDir := filepath.Dir(currentProjectPath)
+	absPath := filepath.Join(projectDir, req.Path)
+
+	data, err := os.ReadFile(absPath)
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, html.EscapeString(err.Error())), http.StatusInternalServerError)
 		return
 	}
 
 	// Определяем MIME тип
-	ext := strings.ToLower(filepath.Ext(req.Path))
+	ext := strings.ToLower(filepath.Ext(absPath))
 	mimeType := mime.TypeByExtension(ext)
 	if mimeType == "" {
 		mimeType = "application/octet-stream"

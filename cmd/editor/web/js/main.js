@@ -140,7 +140,7 @@ const API = {
         });
     },
 
-    /** Открыть диалог выбора проекта (.json) */
+    /** Открыть диалог выбора проекта (.json) — читает файл через браузер */
     openProjectDialog() {
         return new Promise((resolve) => {
             const input = document.createElement('input');
@@ -151,11 +151,48 @@ const API = {
                 const files = Array.from(input.files);
                 if (files.length === 0) {
                     resolve([]);
-                } else {
-                    // Возвращаем имя файла — сервер подставит путь
-                    const fileName = files[0].name;
-                    resolve([`projects/${fileName}`]);
+                    input.remove();
+                    return;
                 }
+
+                const file = files[0];
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    // Отправляем содержимое файла на сервер
+                    API.post('loadProjectFile', { content: e.target.result })
+                        .then((result) => {
+                            if (result && result.error) {
+                                alert('Ошибка: ' + result.error);
+                                resolve([]);
+                            } else {
+                                // Загружаем проект по пути
+                                API.get('loadProject', { path: result.path })
+                                    .then((project) => {
+                                        if (project && project.error) {
+                                            alert('Ошибка: ' + project.error);
+                                            resolve([]);
+                                        } else {
+                                            AppState.currentProjectData = project;
+                                            AppState.currentProject = project;
+                                            UI.showToast(`Проект "${project.name}" загружен`);
+                                            App.showEditor();
+                                            resolve([]);
+                                        }
+                                    })
+                                    .catch((err) => {
+                                        console.error('Load project failed:', err);
+                                        alert('Ошибка загрузки проекта: ' + err.message);
+                                        resolve([]);
+                                    });
+                            }
+                        })
+                        .catch((err) => {
+                            console.error('Load project file failed:', err);
+                            alert('Ошибка загрузки проекта: ' + err.message);
+                            resolve([]);
+                        });
+                };
+                reader.readAsText(file);
                 input.remove();
             };
 
